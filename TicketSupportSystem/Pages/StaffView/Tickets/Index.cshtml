@@ -1,0 +1,42 @@
+@page
+@model TicketSupportSystem.Pages.StaffView.Tickets.IndexModel
+@{ ViewData["Title"] = "My tickets"; }
+<div class="d-flex justify-content-between align-items-center mb-3">
+<h1>My tickets</h1>
+<form method="post" asp-page-handler="TakeNext">
+        <button type="submit" class="btn btn-primary">
+            Take next ticket
+        </button>
+</form>
+</div>
+@if (!Model.Tickets.Any())
+{
+    <p>You have no tickets assigned. Take the next one from the queue to get started.</p>
+}
+else
+{
+    <table class="table table-hover">
+        <thead>
+            <tr>
+                <th>#</th>
+                <th>Subject</th>
+                <th>Priority</th>
+                <th>Status</th>
+                <th>Created (UTC)</th>
+            </tr>
+        </thead>
+        <tbody>
+            @foreach (var ticket in Model.Tickets)
+            {
+                <tr>
+                    <td>@ticket.TicketID</td>
+                    <td>@ticket.Subject</td>
+                    <td>@ticket.Priority</td>
+                    <td>@ticket.Status</td>
+                    <td>@ticket.CreatedAt.ToString("dd MMM yyyy HH:mm")</td>
+                </tr>
+            }
+        </tbody>
+    </table>
+}
+

@@ -46,6 +46,9 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthPolicies.StaffOnly, policy => policy
         .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
         .RequireAuthenticatedUser());
+    options.AddPolicy(AuthPolicies.AdvisorOnly, policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
+        .RequireRole(StaffRoles.Advisor));
     options.AddPolicy(AuthPolicies.UserOnly, policy => policy
         .AddAuthenticationSchemes(AuthSchemes.User)
         .RequireAuthenticatedUser());
@@ -58,6 +61,7 @@ builder.Services.AddScoped<ITicketService, TicketService>();
 builder.Services.AddScoped<IMessageService, MessageService>();
 builder.Services.AddScoped<IUserService, UserService>();
 builder.Services.AddScoped<IStaffService, StaffService>();
+builder.Services.AddScoped<IStaffTicketService, StaffTicketService>();
 builder.Services.Configure<EmailOptions>(builder.Configuration.GetSection("Email"));
 builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInterval = TimeSpan.Zero);
 builder.Services.AddScoped<IEmailService, EmailService>();
@@ -96,6 +100,7 @@ if (!string.IsNullOrEmpty(keysPath))
 builder.Services.AddRazorPages(options =>
 {
     options.Conventions.AuthorizeFolder("/StaffView", AuthPolicies.StaffOnly);
+    options.Conventions.AuthorizeFolder("/StaffView/Tickets", AuthPolicies.AdvisorOnly);
     options.Conventions.AllowAnonymousToPage("/StaffView/Login");
     options.Conventions.AllowAnonymousToPage("/StaffView/TwoFactorVerify");
 

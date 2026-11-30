@@ -4,7 +4,7 @@
 The staff side is the team behind customer operations. This is used by actual staff members.
 
 ## Scope
-**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; L1 dashboard of tickets at their level; claim a ticket; view conversation and internal notes; reply; internal note; escalate L1 to L2 with a required note; status transitions; staff TOTP, built last so the core workflow can be tested with password-only login.
+**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; a role-based landing page; an advisor ticket list ("My tickets") with a "Take next ticket" button; view conversation and internal notes; reply; internal note; escalate L1 to L2 with a required note; status transitions; staff TOTP, built last so the core workflow can be tested with password-only login.
 
 **Second pass:** work statuses, auto-assignment and the ticket pool, deadline-ordered queues, Manager UI for staff accounts, engineering referral, file uploads, SignalR, ticket history.
 
@@ -51,6 +51,11 @@ Rotating the stamp signs a staff member out on every device at once. Signing out
 
 *(Second pass)* A SignalR connection is authenticated once when it opens and is not re-checked afterwards, so a ban must also close the staff member's open connections.
 
+## Landing pages
+After signing in, staff are sent to `/StaffView/Home`, a page that renders nothing. It checks the staff member's role and redirects: Advisors to "My tickets(dashboard)", Managers, Admins and Engineers to a temporary work-in-progress page until their own pages exist, and anyone with no role to Access Denied. The site logo and the footer link also point to Home, so the rule for where each role lands lives in one place. A local return URL (a staff page the person was trying to open before signing in) takes priority over Home.
+
+The advisor pages sit in their own folder protected by an advisor-only policy. Managers will get a separate read-only page listing all tickets, rather than access to the advisor folder.
+
 ## Availability *(second pass)*
 When first logged in, the status sits on Idle and has to be switched to a relevant status straight away depending on advisor scheduling.
 
@@ -71,7 +76,17 @@ Parent/child subcategories are third pass: a row holds a parent ID, and a null p
 ## Assignment *(second pass)*
 A database query looks at all available advisors and renders them by whoever has the least and assigns constantly until theres unavailable advisors at that point the tickets sit on a ticket pool to wait until an advisor is available to take more tickets. If a ticket is closed it moves out of the advisor queue, if the user decides to reply it gets pushed back into that advisors queue depending on severity.
 
-In V1 there is no assignment engine. Tickets at an advisor's level appear unclaimed and an advisor claims one manually. Auto-assignment later sets the same column, so nothing built now is thrown away.
+In V1 there is no assignment engine. Instead of browsing a list and claiming a ticket, the advisor presses "Take next ticket" and the server assigns them the next waiting ticket at their level: highest priority first, then oldest. Advisors cannot cherry-pick easy tickets, and nothing needs to track who is online. Auto-assignment later sets the same `AssignedToStaffID` column, so nothing built now is thrown away.
+
+A ticket can be taken when it is at the advisor's level, nobody is assigned to it, and its status is Open or AwaitingInteraction. The status check is an allowlist, so a status added later is excluded until someone decides it should be takeable.
+
+Two advisors pressing the button at the same moment must not both get the same ticket. The server first reads the top ticket's ID, then assigns it with a single `UPDATE` whose `WHERE` repeats every takeable condition plus that ID. If another advisor got there first, the update matches no rows and the server tries the next ticket, up to five times. The database applies one `UPDATE` to a row atomically, so exactly one advisor wins.
+
+"My tickets" lists the advisor's Open and AwaitingInteraction tickets, Open first (those are waiting on the advisor), then by priority and age. A ticket the advisor holds in AwaitingInteraction stays assigned to them and returns to Open when the customer replies.
+
+Assigning a ticket does not change `UpdatedAt`. `UpdatedAt` means "the customer can see something new", so it changes on replies and customer-visible status changes, not on assignment or internal notes.
+
+*(Planned, after status transitions)* A handled-tickets archive with pagination lists the tickets an advisor owns or has written a message on, including tickets they escalated (the escalation note is a message). Search comes later.
 
 ## Queue and deadlines *(second pass)*
 Mission Critical - response within 4 hours
@@ -86,7 +101,7 @@ Tickets are ordered by the values above, and one approaching its deadline moves 
 ## Escalation
 L1 to L2: escalation is triggered by L1, no special explanation required but notes are required to indicate why they are transferring (business rule)
 
-Escalating flips the ticket's level and clears the assignment, and the note is written as an internal message. The status is retained; the ticket may sit in the waiting pool until an L2 picks it up.
+Escalating flips the ticket's level and clears the assignment, and the note is written as an internal message. The status is retained; the ticket may sit in the waiting pool until an L2 picks it up. Because "Take next ticket" accepts both Open and AwaitingInteraction, an escalated ticket that is waiting on the customer can still be taken by an L2.
 
 L2 to L1: generally not allowed in exceptional cases it can happen (i.e advisor leaving)
 
@@ -111,10 +126,12 @@ A customer can close a ticket at any point, including while it is still Open.
 
 Closed is terminal. The reply box is hidden, and the server rejects any reply to a closed ticket regardless of what the client sends. Reopening uses the same ticket, not a new one.
 
+Internal notes are not replies. They never change the status or `UpdatedAt`, and they can be added to a Closed ticket (for example, a customer phones about a case that is already closed). In V1 a note is stored as a `Message` with `IsInternal` set, so every customer-facing message query must exclude internal messages.
+
 ## Ticket history *(second pass)*
 Every action is recorded: when a reply is posted and by who, who escalated where, who placed an internal note, who uploaded what.
 
-Replies and internal notes are already auditable because each is its own row, but escalations, claims, status and priority changes mutate the ticket row and leave no trace. History writes will live inside the service methods alongside the change itself, so an action cannot be performed without being recorded.
+Replies and internal notes are already auditable because each is its own row, but escalations, assignments, status and priority changes mutate the ticket row and leave no trace. History writes will live inside the service methods alongside the change itself, so an action cannot be performed without being recorded.
 
 Deferred from V1 to keep the core advisor workflow first. To keep it cheap to add, every ticket change in V1 already goes through a single service method, never through a page writing to the ticket directly, so adding history is one write per method.
 
@@ -139,10 +156,18 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - The seeder checks for an Admin by role ("does any Admin exist?") rather than by the configured email. An email check would create a second Admin whenever the configured address changed. With the role check, the Admin's password only has to be configured until the first Admin exists and can then be removed from the server. Demo accounts are checked by email, because both advisors share the Advisor role.
 - Staff passwords need at least 8 characters with mixed character types. NIST's guidance asks for 15 when a password is the only factor and 8 with multi-factor authentication. 8 is accepted because no staff account will be deployed before TOTP is mandatory; if demo accounts are ever exempted from TOTP, this needs revisiting.
 - *(Second pass)* Ticket history stores an explicit `ActorType` plus two nullable foreign keys. A single `ActorID` column holding either a user or a staff ID was rejected because it cannot be a foreign key. Inferring System from both keys being null was rejected because a bug that forgets to set the actor would be recorded as a System action, silently and permanently corrupting the audit trail; with an explicit type, the check constraint rejects the row instead. `Message` keeps two foreign keys without a type because it has no System case, and its constraint already requires exactly one author.
+- "Take next ticket" replaced manual claiming. Claiming from a list lets advisors cherry-pick easy tickets and leaves hard ones waiting; taking the next ticket removes that choice and needs no presence tracking.
+- The race between two advisors taking the same ticket is handled by reading a candidate and then running a conditional `UPDATE` that re-checks every condition, retrying on a miss. Two alternatives were rejected. Loading the ticket, setting the assignee and saving checks "still unassigned?" in C# before the write, so two advisors can both pass the check and the second silently overwrites the first. A single raw SQL statement (`UPDATE … WHERE id = (SELECT … FOR UPDATE SKIP LOCKED) RETURNING id`) avoids retries and is how job queues are usually built in PostgreSQL, but it is PostgreSQL-only, cannot run in the SQLite test suite, and is not checked by the compiler. At this project's scale retries are rare, so the conditional update wins.
+- Staff ticket actions live in a separate `StaffTicketService` rather than the customer `TicketService`. Every customer method filters by the customer's ID, and staff methods do not; keeping them apart means a customer page cannot call a staff method by mistake and skip that ownership check.
+- The advisor folder uses an advisor-only policy even though "Take next ticket" also refuses staff without a `Level`. The `Level` check relies on a rule enforced only in the staff service (see above), and the folder's later pages (viewing, replying, escalating) have no `Level` check of their own. Razor Pages applies policies per page, not per handler, which is also why Managers get their own ticket page instead of sharing the advisor folder.
+- Role-based landing uses a redirect-only Home page rather than deciding in the login page. In the request that signs someone in, their identity is not loaded yet, so the login would need an extra database lookup to find the role; the logo and footer would also need the same rule. Home runs on the next request, where the role is already available, and keeps the rule in one place. The cost is one extra redirect after sign-in.
 
 ## Open questions
 - Staff email: corporate domain vs free addresses for the demo
 - Whether SLA deadlines should count business days only, and how holidays are handled
 - Whether L2 to L1 de-escalation is modelled at all or handled by a Manager reassigning
 - Demo access with mandatory TOTP: an interviewer logging in as a demo advisor cannot be expected to enrol an authenticator for someone else's account. Options: exempt demo accounts behind a clearly named setting, show the demo account's current code on the demo login page, let visitors enrol their own authenticator on first login, or keep TOTP mandatory and demonstrate it in a recording. Exempting demo accounts also weakens the staff password policy's reasoning (see Decisions and alternatives).
+- Whether an advisor may hold unlimited active tickets. If a cap is added, `TakeNextTicketAsync` must enforce it; hiding the button does not.
+- Whether the Manager ticket list is V1 or part of the second-pass Manager UI, and whether Admins see tickets at all.
+- Closing tickets automatically 5 days after Resolved needs a background job, a record of when the ticket was resolved, and a status for system closes (the enum only has `ClosedByUser`). Decide before building status transitions.
 - Demo dashboard content: nothing seeds tickets, so a visitor logging in as a demo advisor sees an empty queue. Options: seed sample tickets for the demo deployment only, or ask visitors to raise a ticket as a customer first.

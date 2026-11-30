@@ -25,17 +25,17 @@ namespace TicketSupportSystem.Pages.StaffView
         public string Password {get; set;} = string.Empty;
         public IActionResult OnGet()
         {
-            if (_signInManager.IsSignedIn(User)) return RedirectToPage("/StaffView/Dashboard");
+            if (_signInManager.IsSignedIn(User)) return RedirectToPage("/StaffView/Home");
             return Page();
         }
         public async Task<IActionResult> OnPostAsync()
         {
             if (!ModelState.IsValid) return Page();
-            if (_signInManager.IsSignedIn(User)) return RedirectToPage("/StaffView/Dashboard");
+            if (_signInManager.IsSignedIn(User)) return RedirectToPage("/StaffView/Home");
             var result = await _signInManager.PasswordSignInAsync(Email, Password, isPersistent: false, lockoutOnFailure: true);
             if (result.Succeeded) {
                 if (Url.IsLocalUrl(ReturnUrl)) return LocalRedirect(ReturnUrl);
-                return RedirectToPage("/StaffView/Dashboard");}
+                return RedirectToPage("/StaffView/Home");}
             else { ModelState.AddModelError(nameof(Email), "Unable to sign in. If this keeps happening, contact your manager."); }
 
             return Page();

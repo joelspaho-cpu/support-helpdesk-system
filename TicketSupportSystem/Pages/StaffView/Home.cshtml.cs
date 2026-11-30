@@ -10,9 +10,9 @@ public class HomeModel : PageModel
     public IActionResult OnGet()
     {
         if (User.IsInRole(StaffRoles.Advisor)) return RedirectToPage("Tickets/Index");
-        if (User.IsInRole(StaffRoles.Manager)) return RedirectToPage("WIP/wip");
-        if (User.IsInRole(StaffRoles.Admin)) return RedirectToPage("WIP/wip");
-        if (User.IsInRole(StaffRoles.Engineer)) return RedirectToPage("WIP/wip");
+        if (User.IsInRole(StaffRoles.Manager)) return RedirectToPage("WIP/WIP");
+        if (User.IsInRole(StaffRoles.Admin)) return RedirectToPage("WIP/WIP");
+        if (User.IsInRole(StaffRoles.Engineer)) return RedirectToPage("WIP/WIP");
         return RedirectToPage("/AccessDenied");
     }
 }

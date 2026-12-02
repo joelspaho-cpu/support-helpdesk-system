@@ -5,7 +5,7 @@ using TicketSupportSystem.Models;
 using TicketSupportSystem.Services;
 using TicketSupportSystem.ViewModels;
 
-namespace TicketSupportSystem.Pages.StaffView.Tickets;
+namespace TicketSupportSystem.Pages.StaffView.Dashboard;
 
 public class IndexModel : PageModel
 {
@@ -19,18 +19,28 @@ public class IndexModel : PageModel
     }
 
     public List<StaffTicketSummary> Tickets { get; set; } = new();
+    [BindProperty(SupportsGet = true)] public int? Lookup { get; set; }
 
     public async Task<IActionResult> OnGetAsync()
     {
         var userId = _userManager.GetUserId(User);
-        if (!int.TryParse(userId, out var staffId))
-        {
+         if (!int.TryParse(userId, out var staffId))
+            {
             return RedirectToPage("/AccessDenied");
-        }
+            }
 
-       Tickets = await _staffTickets.ListAssignedTicketsAsync(staffId);
+        if (Lookup.HasValue) 
+        {
+            var result = await _staffTickets.TicketExistsAsync(Lookup.Value);
+            if (result) return RedirectToPage("/StaffView/TicketViewer/Index", new { id = Lookup.Value });
+            ModelState.AddModelError(nameof(Lookup), "That ticket does not exist"); 
+            Tickets = await _staffTickets.ListAssignedTicketsAsync(staffId);
+            return Page();
+        }
+        Tickets = await _staffTickets.ListAssignedTicketsAsync(staffId);
 
         return Page();
+
     }
 
     public async Task<IActionResult> OnPostTakeNextAsync()
@@ -43,6 +53,7 @@ public class IndexModel : PageModel
         var result = await _staffTickets.TakeNextTicketAsync(staffId);
         if (result == null) { TempData["ErrorMessage"] = "No tickets available right now, try again in a moment"; return RedirectToPage();}
         TempData["SuccessMessage"] = $"Ticket #{result} claimed";
-        return RedirectToPage("/StaffView/Tickets/Index");
+        return RedirectToPage("/StaffView/TicketViewer/Index", new { id = result });
     }
+
 }

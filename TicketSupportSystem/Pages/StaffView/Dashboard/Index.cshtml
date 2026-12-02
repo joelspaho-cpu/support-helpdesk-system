@@ -1,13 +1,21 @@
 @page
-@model TicketSupportSystem.Pages.StaffView.Tickets.IndexModel
+@model TicketSupportSystem.Pages.StaffView.Dashboard.IndexModel
 @{ ViewData["Title"] = "My tickets"; }
-<div class="d-flex justify-content-between align-items-center mb-3">
-<h1>My tickets</h1>
-<form method="post" asp-page-handler="TakeNext">
-        <button type="submit" class="btn btn-primary">
-            Take next ticket
-        </button>
-</form>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mb-3">
+    <h1 class="mb-0">My tickets</h1>
+    <div class="d-flex align-items-start gap-2">
+        <form method="get" class="lookup-form">
+            <div class="input-group">
+                <span class="input-group-text">#</span>
+                <input asp-for="Lookup" class="form-control" placeholder="Ticket number" aria-label="Ticket number">
+                <button type="submit" class="btn btn-outline-secondary">Open</button>
+            </div>
+            <span asp-validation-for="Lookup" class="text-danger small"></span>
+        </form>
+        <form method="post" asp-page-handler="TakeNext">
+            <button type="submit" class="btn btn-primary">Take next ticket</button>
+        </form>
+    </div>
 </div>
 @if (!Model.Tickets.Any())
 {

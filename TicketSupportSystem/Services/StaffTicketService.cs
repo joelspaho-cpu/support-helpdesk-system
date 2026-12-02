@@ -50,4 +50,43 @@ public class StaffTicketService : IStaffTicketService
             .Select(u => new StaffTicketSummary(u.TicketID, u.Subject, u.Priority, u.Status, u.CreatedAt))
             .ToListAsync();
     }
+
+    public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId)
+    {
+        var ticket = await _db.Tickets
+                                        .Where(t => t.TicketID == ticketId)
+                                        .Select(t => new StaffTicketView(
+                                            t.TicketID,
+                                            t.Subject,
+                                            t.Description,
+                                            t.Status,
+                                            t.Priority,
+                                            t.Level,
+                                            t.Category!.Name,
+                                            t.User!.DisplayName,
+                                            t.AssignedToStaff != null ? t.AssignedToStaff.DisplayName : null,
+                                            t.CreatedAt,
+                                            t.UpdatedAt,
+                                            _db.Messages
+                                                .Where(m => m.TicketID == t.TicketID)
+                                                .OrderBy(m => m.PostedAt)
+                                                .Select(m => new StaffMessageView(
+                                                    m.Response,
+                                                    m.PostedAt,
+                                                    m.ResponseByStaff != null
+                                                        ? m.ResponseByStaff.DisplayName
+                                                        : m.ResponseByUser!.DisplayName,
+                                                    m.ResponseByStaffID != null,
+                                                    m.IsInternal
+                                                ))
+                                                .ToList()
+                                        ))
+                                        .FirstOrDefaultAsync();
+        return ticket;
+    }
+    public async Task<bool> TicketExistsAsync(int ticketId)
+    {
+        return await _db.Tickets.AnyAsync(t => t.TicketID == ticketId);
+    }
+    
 }

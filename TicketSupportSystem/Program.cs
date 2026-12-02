@@ -49,6 +49,10 @@ builder.Services.AddAuthorization(options =>
     options.AddPolicy(AuthPolicies.AdvisorOnly, policy => policy
         .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
         .RequireRole(StaffRoles.Advisor));
+    // Named after the capability, not the roles: later passes can switch this to a permission claim without touching pages.
+    options.AddPolicy(AuthPolicies.CanViewTickets, policy => policy
+        .AddAuthenticationSchemes(IdentityConstants.ApplicationScheme)
+        .RequireRole(StaffRoles.Advisor, StaffRoles.Manager));
     options.AddPolicy(AuthPolicies.UserOnly, policy => policy
         .AddAuthenticationSchemes(AuthSchemes.User)
         .RequireAuthenticatedUser());
@@ -100,7 +104,8 @@ if (!string.IsNullOrEmpty(keysPath))
 builder.Services.AddRazorPages(options =>
 {
     options.Conventions.AuthorizeFolder("/StaffView", AuthPolicies.StaffOnly);
-    options.Conventions.AuthorizeFolder("/StaffView/Tickets", AuthPolicies.AdvisorOnly);
+    options.Conventions.AuthorizeFolder("/StaffView/Dashboard", AuthPolicies.AdvisorOnly);
+    options.Conventions.AuthorizeFolder("/StaffView/TicketViewer", AuthPolicies.CanViewTickets);
     options.Conventions.AllowAnonymousToPage("/StaffView/Login");
     options.Conventions.AllowAnonymousToPage("/StaffView/TwoFactorVerify");
 

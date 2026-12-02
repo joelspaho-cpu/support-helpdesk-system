@@ -1,0 +1,22 @@
+/* Keep the line breaks the author typed; HTML collapses them by default. */
+.message-body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Conversation bubbles: narrower than the column, so ms-auto can push staff replies to the right. */
+.message {
+    max-width: 85%;
+}
+
+/* Small "Internal" label so a note is never mistaken for a customer-visible reply. */
+.internal-note::before {
+    content: "Internal";
+    display: inline-block;
+    font-size: 0.7rem;
+    font-weight: 600;
+    text-transform: uppercase;
+    letter-spacing: 0.05em;
+    color: var(--bs-warning-text-emphasis);
+    margin-bottom: 0.25rem;
+}

@@ -4,7 +4,7 @@
 The staff side is the team behind customer operations. This is used by actual staff members.
 
 ## Scope
-**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; a role-based landing page; an advisor ticket list ("My tickets") with a "Take next ticket" button; view conversation and internal notes; reply; internal note; escalate L1 to L2 with a required note; status transitions; staff TOTP, built last so the core workflow can be tested with password-only login.
+**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; a role-based landing page; an advisor ticket list ("My tickets") with a "Take next ticket" button and a ticket-number lookup; a ticket viewer (conversation and internal notes) shared by advisors and Managers; reply; internal note; escalate L1 to L2 with a required note; status transitions; staff TOTP, built last so the core workflow can be tested with password-only login.
 
 **Second pass:** work statuses, auto-assignment and the ticket pool, deadline-ordered queues, Manager UI for staff accounts, engineering referral, file uploads, SignalR, ticket history.
 
@@ -52,9 +52,20 @@ Rotating the stamp signs a staff member out on every device at once. Signing out
 *(Second pass)* A SignalR connection is authenticated once when it opens and is not re-checked afterwards, so a ban must also close the staff member's open connections.
 
 ## Landing pages
-After signing in, staff are sent to `/StaffView/Home`, a page that renders nothing. It checks the staff member's role and redirects: Advisors to "My tickets(dashboard)", Managers, Admins and Engineers to a temporary work-in-progress page until their own pages exist, and anyone with no role to Access Denied. The site logo and the footer link also point to Home, so the rule for where each role lands lives in one place. A local return URL (a staff page the person was trying to open before signing in) takes priority over Home.
+After signing in, staff are sent to `/StaffView/Home`, a page that renders nothing. It checks the staff member's role and redirects: Advisors to "My tickets" (the advisor dashboard), Managers, Admins and Engineers to a temporary work-in-progress page until their own pages exist, and anyone with no role to Access Denied. The site logo and the footer link also point to Home, so the rule for where each role lands lives in one place. A local return URL (a staff page the person was trying to open before signing in) takes priority over Home.
 
-The advisor pages sit in their own folder protected by an advisor-only policy. Managers will get a separate read-only page listing all tickets, rather than access to the advisor folder.
+The advisor pages sit in their own folder protected by an advisor-only policy. Managers will get a separate read-only page listing all tickets, rather than access to the advisor folder. The single-ticket viewer is the exception: it lives in its own folder that both roles can open (see Ticket viewer).
+
+## Ticket viewer
+One page shows a ticket by its number: subject, status, priority, level, category, customer and assignee, then the conversation (the customer's request, customer replies and advisor replies) in the main column, and internal notes in a separate side column so a note is never mistaken for something the customer can see. It is read-only in V1's first step; replying and adding notes come next.
+
+The viewer is in its own folder under a policy named after the capability, `CanViewTickets`, which in V1 admits Advisors and Managers. Admins and Engineers are refused.
+
+Viewing is deliberately lenient: any advisor or Manager can open any ticket by number, not only tickets assigned to them. Customers quote old ticket numbers, the planned archive lists tickets an advisor has worked on but no longer owns, and Managers monitor tickets they never handle. This is the intended rule rather than a missing ownership check. What staff can *change* is decided separately, in the service, by who owns the ticket or has written on it; hiding a button is never the check.
+
+The page reads a view model built by one database query rather than the ticket entity, so only the fields it displays leave the database; the customer's IP address and the staff and customer account rows are never loaded.
+
+"My tickets" has a ticket-number box. It submits to "My tickets" itself rather than to the viewer: a known number redirects to the viewer, and an unknown one shows an error under the box with the number still in it, alongside the advisor's ticket list. A viewer address with an unknown number (typed by hand) sends the person to Home with a message, so each role lands on its own page. After "Take next ticket" succeeds, the advisor lands on the viewer for the ticket they just took.
 
 ## Availability *(second pass)*
 When first logged in, the status sits on Idle and has to be switched to a relevant status straight away depending on advisor scheduling.
@@ -161,6 +172,9 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - Staff ticket actions live in a separate `StaffTicketService` rather than the customer `TicketService`. Every customer method filters by the customer's ID, and staff methods do not; keeping them apart means a customer page cannot call a staff method by mistake and skip that ownership check.
 - The advisor folder uses an advisor-only policy even though "Take next ticket" also refuses staff without a `Level`. The `Level` check relies on a rule enforced only in the staff service (see above), and the folder's later pages (viewing, replying, escalating) have no `Level` check of their own. Razor Pages applies policies per page, not per handler, which is also why Managers get their own ticket page instead of sharing the advisor folder.
 - Role-based landing uses a redirect-only Home page rather than deciding in the login page. In the request that signs someone in, their identity is not loaded yet, so the login would need an extra database lookup to find the role; the logo and footer would also need the same rule. Home runs on the next request, where the role is already available, and keeps the rule in one place. The cost is one extra redirect after sign-in.
+- Managers see individual tickets in V1 through one viewer shared with advisors, rather than waiting for a Manager page of their own. Policies on nested folders stack, so a page inside the advisor folder could never admit a Manager; the viewer therefore has its own folder and its own policy. Sharing the page is safe because every write is checked in the service by rules that do not depend on the role alone.
+- Any advisor or Manager can view any ticket ("lenient viewing"). Limiting viewing to the assigned advisor ("need to know") was considered, but it breaks real work: a customer quoting an old ticket number, an advisor checking a ticket they escalated, a Manager monitoring. Restricting *actions* to the owner keeps the risk low. A finer rule (for example, viewing limited by level or by team) can be added in the service later without changing the page.
+- The ticket-number lookup submits to "My tickets" rather than to the viewer. Only the page that owns the box can show it again with the error and the typed number; the viewer's address carries the number in the path (`/TicketViewer/1234`), which a GET form cannot produce. The lookup uses a GET request because it only reads, so it needs no antiforgery token and the address can be bookmarked. The existence check asks the database "does this ticket exist?" rather than loading the whole ticket and throwing it away.
 
 ## Open questions
 - Staff email: corporate domain vs free addresses for the demo
@@ -168,6 +182,6 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - Whether L2 to L1 de-escalation is modelled at all or handled by a Manager reassigning
 - Demo access with mandatory TOTP: an interviewer logging in as a demo advisor cannot be expected to enrol an authenticator for someone else's account. Options: exempt demo accounts behind a clearly named setting, show the demo account's current code on the demo login page, let visitors enrol their own authenticator on first login, or keep TOTP mandatory and demonstrate it in a recording. Exempting demo accounts also weakens the staff password policy's reasoning (see Decisions and alternatives).
 - Whether an advisor may hold unlimited active tickets. If a cap is added, `TakeNextTicketAsync` must enforce it; hiding the button does not.
-- Whether the Manager ticket list is V1 or part of the second-pass Manager UI, and whether Admins see tickets at all.
+- Managers can open any ticket in the viewer in V1, but have no ticket list and no lookup box yet (the box sits on the advisor dashboard). Open: whether the Manager ticket list is V1 or part of the second-pass Manager UI, and whether Admins see tickets at all.
 - Closing tickets automatically 5 days after Resolved needs a background job, a record of when the ticket was resolved, and a status for system closes (the enum only has `ClosedByUser`). Decide before building status transitions.
 - Demo dashboard content: nothing seeds tickets, so a visitor logging in as a demo advisor sees an empty queue. Options: seed sample tickets for the demo deployment only, or ask visitors to raise a ticket as a customer first.

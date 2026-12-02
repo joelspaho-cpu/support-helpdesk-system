@@ -1,0 +1,4 @@
+/* Fixed width so the lookup box doesn't stretch across the header. */
+.lookup-form {
+    width: 16rem;
+}

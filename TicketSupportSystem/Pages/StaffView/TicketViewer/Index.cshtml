@@ -1,0 +1,71 @@
+@page "{id:int}"
+@model TicketSupportSystem.Pages.StaffView.TicketViewer.IndexModel
+@{ ViewData["Title"] = $"Ticket #{Model.Ticket.TicketID}"; }
+
+<h1>Ticket #@Model.Ticket.TicketID: @Model.Ticket.Subject</h1>
+
+<div class="mb-3">
+    <span class="badge bg-secondary">@Model.Ticket.Status</span>
+    <span class="badge bg-secondary">@Model.Ticket.Priority</span>
+    <span class="badge bg-secondary">@Model.Ticket.Level</span>
+    <span class="badge bg-secondary">@Model.Ticket.CategoryName</span>
+</div>
+
+<dl class="row">
+    <dt class="col-sm-2">Customer</dt>
+    <dd class="col-sm-10">@Model.Ticket.CustomerName</dd>
+    <dt class="col-sm-2">Assigned to</dt>
+    <dd class="col-sm-10">@(Model.Ticket.AssignedToName ?? "Unassigned")</dd>
+    <dt class="col-sm-2">Created (UTC)</dt>
+    <dd class="col-sm-10">@Model.Ticket.CreatedAt.ToString("dd MMM yyyy HH:mm")</dd>
+</dl>
+
+<div class="row">
+    <aside class="col-md-4">
+        <h2 class="h5">Internal notes</h2>
+        @if (!Model.Ticket.Messages.Any(m => m.IsInternal))
+        {
+            <p class="text-muted small">No internal notes yet.</p>
+        }
+        else {
+        foreach (var msg in Model.Ticket.Messages)
+        {
+            if (msg.IsInternal)
+            {
+                <div class="internal-note border-start border-3 border-warning bg-warning-subtle rounded-end p-2 mb-2">
+                    <p class="mb-1 small">
+                        <strong>@msg.AuthorName</strong>
+                        <span class="text-muted">@msg.PostedAt.ToString("dd MMM yyyy HH:mm")</span>
+                    </p>
+                    <p class="message-body mb-0">@msg.Response</p>
+                </div>
+            }
+        }
+        }
+    </aside>
+
+    <section class="col-md-8">
+        <h2 class="h5">Conversation</h2>
+        <div class="message border rounded p-2 mb-3">
+            <p class="mb-1 small">
+                <strong>@Model.Ticket.CustomerName</strong>
+                <span class="badge text-bg-secondary">Customer</span>
+                <span class="text-muted">@Model.Ticket.CreatedAt.ToString("dd MMM yyyy HH:mm")</span>
+            </p>
+            <p class="message-body mb-0">@Model.Ticket.Description</p>
+        </div>
+        @foreach (var msg in Model.Ticket.Messages)
+        {
+            if(!msg.IsInternal){
+            <div class="message border rounded p-2 mb-3 @(msg.ByStaff ? "border-primary bg-primary-subtle ms-auto" : "")">
+                <p class="mb-1 small">
+                    <strong>@msg.AuthorName</strong>
+                    <span class="badge @(msg.ByStaff ? "text-bg-primary" : "text-bg-secondary")">@(msg.ByStaff ? "Staff" : "Customer")</span>
+                    <span class="text-muted">@msg.PostedAt.ToString("dd MMM yyyy HH:mm")</span>
+                </p>
+                <p class="message-body mb-0">@msg.Response</p>
+            </div>
+            }
+        }
+    </section>
+</div>

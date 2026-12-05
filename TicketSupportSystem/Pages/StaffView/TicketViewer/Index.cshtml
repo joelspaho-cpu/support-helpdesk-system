@@ -5,7 +5,7 @@
 <h1>Ticket #@Model.Ticket.TicketID: @Model.Ticket.Subject</h1>
 
 <div class="mb-3">
-    <span class="badge bg-secondary">@Model.Ticket.Status</span>
+    <partial name="_StatusBadge" model="Model.Ticket.Status" />
     <span class="badge bg-secondary">@Model.Ticket.Priority</span>
     <span class="badge bg-secondary">@Model.Ticket.Level</span>
     <span class="badge bg-secondary">@Model.Ticket.CategoryName</span>
@@ -27,10 +27,9 @@
         {
             <p class="text-muted small">No internal notes yet.</p>
         }
-        else {
-        foreach (var msg in Model.Ticket.Messages)
+        else
         {
-            if (msg.IsInternal)
+            foreach (var msg in Model.Ticket.Messages.Where(m => m.IsInternal))
             {
                 <div class="internal-note border-start border-3 border-warning bg-warning-subtle rounded-end p-2 mb-2">
                     <p class="mb-1 small">
@@ -40,7 +39,6 @@
                     <p class="message-body mb-0">@msg.Response</p>
                 </div>
             }
-        }
         }
     </aside>
 
@@ -54,9 +52,8 @@
             </p>
             <p class="message-body mb-0">@Model.Ticket.Description</p>
         </div>
-        @foreach (var msg in Model.Ticket.Messages)
+        @foreach (var msg in Model.Ticket.Messages.Where(m => !m.IsInternal))
         {
-            if(!msg.IsInternal){
             <div class="message border rounded p-2 mb-3 @(msg.ByStaff ? "border-primary bg-primary-subtle ms-auto" : "")">
                 <p class="mb-1 small">
                     <strong>@msg.AuthorName</strong>
@@ -65,7 +62,31 @@
                 </p>
                 <p class="message-body mb-0">@msg.Response</p>
             </div>
-            }
+        }
+        @if (Model.Ticket.CanReply)
+        {
+            <div class="card border-primary mt-4">
+                <div class="card-header bg-primary-subtle py-2">
+                    <strong class="small">Reply to customer</strong>
+                </div>
+                <div class="card-body">
+                    <form method="post" asp-page-handler="Reply">
+                        <textarea asp-for="ReplyText" class="form-control mb-1" rows="5"
+                                  placeholder="Write your reply. The customer will see this."></textarea>
+                        <span asp-validation-for="ReplyText" class="text-danger small d-block mb-2"></span>
+                        <div class="d-flex justify-content-between align-items-center">
+                            <span class="text-muted small">Sending sets the ticket to Awaiting interaction.</span>
+                            <button type="submit" class="btn btn-primary">Send reply</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
+        }
+        else
+        {
+            <p class="text-muted small mt-4 mb-0">
+                Replies are open to the assigned advisor while the ticket is Open or Awaiting interaction.
+            </p>
         }
     </section>
 </div>

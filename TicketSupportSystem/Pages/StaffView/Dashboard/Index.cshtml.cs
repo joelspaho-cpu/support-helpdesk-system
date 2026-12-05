@@ -34,8 +34,6 @@ public class IndexModel : PageModel
             var result = await _staffTickets.TicketExistsAsync(Lookup.Value);
             if (result) return RedirectToPage("/StaffView/TicketViewer/Index", new { id = Lookup.Value });
             ModelState.AddModelError(nameof(Lookup), "That ticket does not exist"); 
-            Tickets = await _staffTickets.ListAssignedTicketsAsync(staffId);
-            return Page();
         }
         Tickets = await _staffTickets.ListAssignedTicketsAsync(staffId);
 

@@ -44,7 +44,7 @@ namespace TicketSupportSystem.Pages.UserView
             if (userID == null) { return await this.SignOutUserAsync(); }
             
             var ticket = await _tk.GetTicketForUserAsync(id, userID.Value);
-            if (ticket == null) return Page();
+            if (ticket == null) return RedirectToPage("/UserView/Dashboard");
             Ticket = ticket;   
                         
             if (!ModelState.IsValid) { 
@@ -52,7 +52,7 @@ namespace TicketSupportSystem.Pages.UserView
                 return Page(); 
                 }
             var posted = await _msg.AddUserReplyAsync(Ticket.TicketID, userID.Value, ReplyText, HttpContext.Connection.RemoteIpAddress?.ToString() ?? "unknown");
-            if (!posted) { TempData["ErrorMessage"] = "Your response could not be submitted, please try again. If issue persists, try signing out and back in."; }
+            if (!posted) { TempData["ErrorMessage"] = "This ticket is closed and can no longer take replies."; }
            
             return RedirectToPage("/UserView/TicketViewer", new { id });
         }

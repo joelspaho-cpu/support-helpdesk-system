@@ -1,0 +1,10 @@
+/* Keep the line breaks the author typed; wrap long words instead of overflowing. */
+.message-body {
+    white-space: pre-wrap;
+    overflow-wrap: anywhere;
+}
+
+/* Chat-style bubbles: the customer's messages sit on the right, support on the left. */
+.message {
+    max-width: 85%;
+}

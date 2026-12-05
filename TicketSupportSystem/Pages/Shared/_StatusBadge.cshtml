@@ -1,0 +1,14 @@
+@using TicketSupportSystem.Models
+@model TicketStatus
+@{
+    // One place for status colours and wording, used by staff and customer pages.
+    var (text, css) = Model switch
+    {
+        TicketStatus.Open => ("Open", "text-bg-primary"),
+        TicketStatus.AwaitingInteraction => ("Awaiting interaction", "text-bg-warning"),
+        TicketStatus.Resolved => ("Resolved", "text-bg-success"),
+        TicketStatus.ClosedByUser => ("Closed", "text-bg-secondary"),
+        _ => (Model.ToString(), "text-bg-light")
+    };
+}
+<span class="badge @css">@text</span>

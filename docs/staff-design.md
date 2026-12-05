@@ -57,7 +57,7 @@ After signing in, staff are sent to `/StaffView/Home`, a page that renders nothi
 The advisor pages sit in their own folder protected by an advisor-only policy. Managers will get a separate read-only page listing all tickets, rather than access to the advisor folder. The single-ticket viewer is the exception: it lives in its own folder that both roles can open (see Ticket viewer).
 
 ## Ticket viewer
-One page shows a ticket by its number: subject, status, priority, level, category, customer and assignee, then the conversation (the customer's request, customer replies and advisor replies) in the main column, and internal notes in a separate side column so a note is never mistaken for something the customer can see. It is read-only in V1's first step; replying and adding notes come next.
+One page shows a ticket by its number: subject, status, priority, level, category, customer and assignee, then the conversation (the customer's request, customer replies and advisor replies) in the main column, and internal notes in a separate side column so a note is never mistaken for something the customer can see. The assigned advisor can reply from the viewer; adding notes comes next.
 
 The viewer is in its own folder under a policy named after the capability, `CanViewTickets`, which in V1 admits Advisors and Managers. Admins and Engineers are refused.
 
@@ -134,6 +134,8 @@ Closed — terminal (set automatically 5 days after Resolved, or by the customer
 | Open / AwaitingInteraction / Resolved | Closed | Customer ends it |
 
 A customer can close a ticket at any point, including while it is still Open.
+
+Only the assigned advisor can reply, and only while the ticket is Open or AwaitingInteraction (an allowlist); once the advisor has resolved a ticket, only the customer can reply. The customer can reply while the ticket is Open, AwaitingInteraction or Resolved, and any customer reply sets it back to Open. The viewer shows the reply box from a `CanReply` flag that the service computes from the same rule it enforces on save. The 5-day reopen window is not enforced yet: until auto-close exists, a customer reply reopens a Resolved ticket at any time.
 
 Closed is terminal. The reply box is hidden, and the server rejects any reply to a closed ticket regardless of what the client sends. Reopening uses the same ticket, not a new one.
 

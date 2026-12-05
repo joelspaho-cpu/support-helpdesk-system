@@ -15,7 +15,9 @@ public record StaffTicketView(
     string? AssignedToName,
     DateTime CreatedAt,
     DateTime? UpdatedAt,
-    List<StaffMessageView> Messages);
+    List<StaffMessageView> Messages,
+    // Computed by the service from the same rule AddStaffReplyAsync enforces; the page only shows or hides the reply box.
+    bool CanReply);
 
 // One message on the ticket: a customer reply, an advisor reply, or an internal note.
 public record StaffMessageView(

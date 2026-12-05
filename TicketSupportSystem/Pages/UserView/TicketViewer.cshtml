@@ -1,32 +1,61 @@
 @page "{id:int}"
 @model TicketSupportSystem.Pages.UserView.TicketViewerModel
-@{
-    ViewData["Title"] = "Ticket Details";
-}
-<form method="post">
-<div class="ticket-container">
-    <h1>Ticket ID @Model.Ticket.TicketID: @Model.Ticket.Subject</h1>
+@{ ViewData["Title"] = $"Ticket #{Model.Ticket.TicketID}"; }
 
-    <div class="ticket-details">
-        <p><strong>Description:</strong> @Model.Ticket.Description</p>
-        <span class="badge bg-secondary">Status: @Model.Ticket.Status</span>
-        <span class="badge bg-secondary">Created At: @Model.Ticket.CreatedAt</span>
-    </div>
+<a asp-page="Dashboard" class="small text-decoration-none">&larr; Back to my tickets</a>
 
-    <div class="ticket-body">
-        @foreach (var message in Model.Messages)
-        {
-            <p><strong>@message.AuthorName</strong><span class="badge bg-secondary">Posted At: @message.PostedAt</span></p>
-            <p>@message.Response</p>
-        }
-    </div>
-    <div class="ticket-message">
-        <label asp-for="ReplyText" class="form-label">Reply </label>
-        <textarea asp-for="ReplyText" rows="5" cols="40" class="form-control"></textarea>
-        <span asp-validation-for="ReplyText" class="text-danger"></span>
-    </div>
-    <div class="mb-3">
-    <button type="submit" class="btn btn-primary">Submit</button>
-    </div>
+<div class="d-flex justify-content-between align-items-start flex-wrap gap-2 mt-2 mb-3">
+    <h1 class="h2 mb-0">Ticket #@Model.Ticket.TicketID: @Model.Ticket.Subject</h1>
+    <partial name="_StatusBadge" model="Model.Ticket.Status" />
 </div>
-</form>
+<p class="text-muted small">Raised @Model.Ticket.CreatedAt.ToString("dd MMM yyyy HH:mm") (UTC)</p>
+
+<div class="conversation">
+    @* The ticket description is shown as the customer's opening message. *@
+    <div class="message border rounded p-2 mb-3 ms-auto border-primary bg-primary-subtle">
+        <p class="mb-1 small">
+            <strong>You</strong>
+            <span class="text-muted">@Model.Ticket.CreatedAt.ToString("dd MMM yyyy HH:mm")</span>
+        </p>
+        <p class="message-body mb-0">@Model.Ticket.Description</p>
+    </div>
+
+    @foreach (var message in Model.Messages)
+    {
+        <div class="message border rounded p-2 mb-3 @(message.ByStaff ? "" : "ms-auto border-primary bg-primary-subtle")">
+            <p class="mb-1 small">
+                <strong>@(message.ByStaff ? message.AuthorName : "You")</strong>
+                @if (message.ByStaff)
+                {
+                    <span class="badge text-bg-secondary">Support</span>
+                }
+                <span class="text-muted">@message.PostedAt.ToString("dd MMM yyyy HH:mm")</span>
+            </p>
+            <p class="message-body mb-0">@message.Response</p>
+        </div>
+    }
+</div>
+
+@* Display only: AddUserReplyAsync refuses replies on a closed ticket whatever the page shows. *@
+@if (Model.Ticket.Status != TicketSupportSystem.Models.TicketStatus.ClosedByUser)
+{
+    <div class="card border-primary mt-4">
+        <div class="card-header bg-primary-subtle py-2">
+            <strong class="small">Reply</strong>
+        </div>
+        <div class="card-body">
+            <form method="post">
+                <textarea asp-for="ReplyText" class="form-control mb-1" rows="5"
+                          placeholder="Write your reply to the support team."></textarea>
+                <span asp-validation-for="ReplyText" class="text-danger small d-block mb-2"></span>
+                <div class="text-end">
+                    <button type="submit" class="btn btn-primary">Send reply</button>
+                </div>
+            </form>
+        </div>
+    </div>
+}
+else
+{
+    <p class="text-muted small mt-4 mb-0">This ticket is closed and can no longer take replies.</p>
+}

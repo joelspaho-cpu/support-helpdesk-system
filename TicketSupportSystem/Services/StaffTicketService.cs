@@ -35,11 +35,11 @@ public class StaffTicketService : IStaffTicketService
                 .ExecuteUpdateAsync(setters => setters
                     .SetProperty(u => u.AssignedToStaffID, staffId));
 
-            if (updatedRows == 1) return candidate; 
-
+            if (updatedRows == 1) return candidate;
         }
         return null;
-}
+    }
+
     public async Task<List<StaffTicketSummary>> ListAssignedTicketsAsync(int staffId)
     {
         var active = _db.Tickets.Where(u => u.AssignedToStaffID == staffId && (u.Status == TicketStatus.Open || u.Status == TicketStatus.AwaitingInteraction))
@@ -51,7 +51,7 @@ public class StaffTicketService : IStaffTicketService
             .ToListAsync();
     }
 
-    public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId)
+    public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId, int staffId)
     {
         var ticket = await _db.Tickets
                                         .Where(t => t.TicketID == ticketId)
@@ -79,7 +79,8 @@ public class StaffTicketService : IStaffTicketService
                                                     m.ResponseByStaffID != null,
                                                     m.IsInternal
                                                 ))
-                                                .ToList()
+                                                .ToList(),
+                                            t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction)
                                         ))
                                         .FirstOrDefaultAsync();
         return ticket;
@@ -88,5 +89,33 @@ public class StaffTicketService : IStaffTicketService
     {
         return await _db.Tickets.AnyAsync(t => t.TicketID == ticketId);
     }
-    
+
+    // Only the assigned advisor may reply, and only while the ticket is Open or AwaitingInteraction
+    // (an allowlist: not on Resolved or Closed). GetTicketForStaffAsync computes CanReply from the same rule.
+    public async Task<bool> AddStaffReplyAsync(int ticketId, int staffId, string text, string ipAddress)
+    {
+        var targetTicket = await _db.Tickets.FirstOrDefaultAsync(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId);
+        if (targetTicket == null) return false;
+
+        if (targetTicket.Status == TicketStatus.Open || targetTicket.Status == TicketStatus.AwaitingInteraction)
+        {
+            var message = new Message
+            {
+                TicketID = ticketId,
+                Response = text,
+                ResponseByStaffID = staffId,
+                IPAddress = ipAddress,
+                PostedAt = DateTime.UtcNow,
+                IsInternal = false
+            };
+
+            targetTicket.Status = TicketStatus.AwaitingInteraction;
+            targetTicket.UpdatedAt = DateTime.UtcNow;
+
+            _db.Messages.Add(message);
+            await _db.SaveChangesAsync();
+            return true;
+        }
+        return false;
+    }
 }

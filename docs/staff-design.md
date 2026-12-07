@@ -57,7 +57,7 @@ After signing in, staff are sent to `/StaffView/Home`, a page that renders nothi
 The advisor pages sit in their own folder protected by an advisor-only policy. Managers will get a separate read-only page listing all tickets, rather than access to the advisor folder. The single-ticket viewer is the exception: it lives in its own folder that both roles can open (see Ticket viewer).
 
 ## Ticket viewer
-One page shows a ticket by its number: subject, status, priority, level, category, customer and assignee, then the conversation (the customer's request, customer replies and advisor replies) in the main column, and internal notes in a separate side column so a note is never mistaken for something the customer can see. The assigned advisor can reply from the viewer; adding notes comes next.
+One page shows a ticket by its number: subject, status, priority, level, category, customer and assignee, then the conversation (the customer's request, customer replies and advisor replies) in the main column, and internal notes in a separate side column so a note is never mistaken for something the customer can see. The assigned advisor can reply from the viewer, and staff involved with the ticket can add notes (see Ticket statuses).
 
 The viewer is in its own folder under a policy named after the capability, `CanViewTickets`, which in V1 admits Advisors and Managers. Admins and Engineers are refused.
 
@@ -95,7 +95,7 @@ Two advisors pressing the button at the same moment must not both get the same t
 
 "My tickets" lists the advisor's Open and AwaitingInteraction tickets, Open first (those are waiting on the advisor), then by priority and age. A ticket the advisor holds in AwaitingInteraction stays assigned to them and returns to Open when the customer replies. A ticket also stays assigned through Resolved and Closed (see Ticket statuses).
 
-Assigning a ticket does not change `UpdatedAt`. `UpdatedAt` means "the customer can see something new", so it changes on replies and customer-visible status changes, not on assignment or internal notes.
+Assigning a ticket does not change `UpdatedAt`. `UpdatedAt` means "someone last worked on this case", and the customer sees it as "Last updated". It changes on replies, on customer-visible status changes, and on internal notes while the ticket is not Closed, so a customer can tell their case is still being looked at even when there is nothing new to read. Because notes change it, it must not be used to order the advisor's queue.
 
 *(Planned, after status transitions)* A handled-tickets archive with pagination lists the tickets an advisor owns or has written a message on, including tickets they escalated (the escalation note is a message). Search comes later.
 
@@ -144,7 +144,7 @@ The assigned advisor, at either level, can close a ticket that should not contin
 
 Closed is terminal. The reply box is hidden, and the server rejects any reply to a closed ticket regardless of what the client sends. Reopening uses the same ticket, not a new one.
 
-Internal notes are not replies. They never change the status or `UpdatedAt`, and they can be added to a Closed ticket (for example, a customer phones about a case that is already closed). In V1 a note is stored as a `Message` with `IsInternal` set, so every customer-facing message query must exclude internal messages.
+Internal notes are not replies. A note can be added by the assigned advisor, by any staff member who has already written on the ticket (so an advisor who escalated it can still add context), or by a Manager. They never change the status, and they can be added to a Closed ticket (for example, a customer phones about a case that is already closed). A note changes `UpdatedAt` unless the ticket is Closed, where nothing is ongoing. In V1 a note is stored as a `Message` with `IsInternal` set, so every customer-facing message query must exclude internal messages.
 
 ## Ticket history *(second pass)*
 Every action is recorded: when a reply is posted and by who, who escalated where, who placed an internal note, who uploaded what.

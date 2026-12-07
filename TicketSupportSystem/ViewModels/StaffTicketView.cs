@@ -17,7 +17,8 @@ public record StaffTicketView(
     DateTime? UpdatedAt,
     List<StaffMessageView> Messages,
     bool CanReply,
-    bool CanResolve);
+    bool CanResolve,
+    bool CanAddNote);
 
 // One message on the ticket: a customer reply, an advisor reply, or an internal note.
 public record StaffMessageView(

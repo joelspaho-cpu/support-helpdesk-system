@@ -63,20 +63,16 @@
             @RenderBody()
         </main>
     </div>
-    @if (SignInManager.IsSignedIn(User)){
-    <footer class="border-top footer text-muted">
-        <div class="container">
-            &copy; 2026 - Ticket Support System - <a asp-area="" asp-page="/StaffView/Home">Home</a>
-        </div>
-        
-    </footer>
-    }
     <footer class="border-top footer text-muted">
         <div class="container">
             &copy; 2026 - Ticket Support System
+            @if (SignInManager.IsSignedIn(User))
+            {
+                <span>- <a asp-area="" asp-page="/StaffView/Home">Home</a></span>
+            }
         </div>
-        
     </footer>
+
     <script src="~/lib/jquery/dist/jquery.min.js"></script>
     <script src="~/lib/bootstrap/dist/js/bootstrap.bundle.min.js"></script>
     <script src="~/js/site.js" asp-append-version="true"></script>

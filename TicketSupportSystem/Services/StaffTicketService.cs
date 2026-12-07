@@ -51,7 +51,7 @@ public class StaffTicketService : IStaffTicketService
             .ToListAsync();
     }
 
-    public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId, int staffId)
+    public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId, int staffId, bool isManager)
     {
         var ticket = await _db.Tickets
                                         .Where(t => t.TicketID == ticketId)
@@ -81,7 +81,8 @@ public class StaffTicketService : IStaffTicketService
                                                 ))
                                                 .ToList(),
                                             t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction),
-                                            t.AssignedToStaffID == staffId && t.Status == TicketStatus.AwaitingInteraction
+                                            t.AssignedToStaffID == staffId && t.Status == TicketStatus.AwaitingInteraction,
+                                            isManager || t.AssignedToStaffID == staffId || _db.Messages.Any(m => m.TicketID == ticketId && m.ResponseByStaffID == staffId)
                                         ))
                                         .FirstOrDefaultAsync();
         return ticket;
@@ -129,5 +130,29 @@ public class StaffTicketService : IStaffTicketService
                                     .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
 
         return result == 1;
+    }
+    public async Task<bool> AddInternalNoteAsync(int ticketId, int staffId, string text, string ipAddress, bool isManager)
+    {
+        var targetTicket = await _db.Tickets.FirstOrDefaultAsync(t => t.TicketID == ticketId);
+        if (targetTicket == null) return false;
+
+        if (targetTicket.AssignedToStaffID != staffId)
+        {
+            if (!await _db.Messages.AnyAsync(m => m.TicketID == ticketId && m.ResponseByStaffID == staffId) && !isManager) return false;
+        }
+
+        Message message = new Message
+        {
+            ResponseByStaffID = staffId,
+            IsInternal = true,
+            PostedAt = DateTime.UtcNow,
+            Response = text,
+            TicketID = ticketId,
+            IPAddress = ipAddress
+        };
+        if (targetTicket.Status != TicketStatus.Closed) targetTicket.UpdatedAt = DateTime.UtcNow;
+        await _db.Messages.AddAsync(message);
+        await _db.SaveChangesAsync();
+        return true;
     }
 }

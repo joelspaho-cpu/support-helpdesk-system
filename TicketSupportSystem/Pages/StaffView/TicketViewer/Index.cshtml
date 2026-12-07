@@ -40,6 +40,26 @@
                 </div>
             }
         }
+        @if (Model.Ticket.CanAddNote)
+        {
+            <form method="post" asp-page-handler="AddNote" class="card border-warning mt-3">
+                <div class="card-header bg-warning-subtle py-2">
+                    <label asp-for="InternalReplyText" class="small fw-bold">Add an internal note</label>
+                </div>
+                <div class="card-body p-2">
+                    <textarea asp-for="InternalReplyText" class="form-control mb-1" rows="4"
+                              placeholder="Only staff can see this."></textarea>
+                    <span asp-validation-for="InternalReplyText" class="text-danger small d-block mb-2"></span>
+                    <div class="text-end">
+                        <button type="submit" class="btn btn-sm btn-warning">Add note</button>
+                    </div>
+                </div>
+            </form>
+        }
+        else
+        {
+            <p class="text-muted small mt-3 mb-0">You can't add notes to tickets you haven't worked on.</p>
+        }
     </aside>
 
     <section class="col-md-8">

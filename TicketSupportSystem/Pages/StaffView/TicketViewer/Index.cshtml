@@ -81,6 +81,15 @@
                     </form>
                 </div>
             </div>
+            <form method="post" asp-page-handler="MarkResolved"
+                  class="d-flex justify-content-between align-items-center gap-3 border rounded mt-3 px-3 py-2">
+                <span class="text-muted small">
+                    @(Model.Ticket.CanResolve
+                        ? "Issue sorted? The customer can still reply to reopen the ticket."
+                        : "Reply to the customer first, then you can resolve the ticket.")
+                </span>
+                <button type="submit" class="btn btn-outline-success text-nowrap" disabled="@(!Model.Ticket.CanResolve)">Mark as resolved</button>
+            </form>
         }
         else
         {

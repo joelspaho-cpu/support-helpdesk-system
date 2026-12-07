@@ -5,6 +5,6 @@ public enum TicketStatus
         Open = 0,
         AwaitingInteraction = 1,
         Resolved = 2,
-        ClosedByUser = 3
+        Closed = 3
 
     }

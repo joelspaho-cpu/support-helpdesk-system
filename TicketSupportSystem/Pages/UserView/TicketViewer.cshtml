@@ -37,7 +37,7 @@
 </div>
 
 @* Display only: AddUserReplyAsync refuses replies on a closed ticket whatever the page shows. *@
-@if (Model.Ticket.Status != TicketSupportSystem.Models.TicketStatus.ClosedByUser)
+@if (Model.Ticket.Status != TicketSupportSystem.Models.TicketStatus.Closed)
 {
     <div class="card border-primary mt-4">
         <div class="card-header bg-primary-subtle py-2">

@@ -80,7 +80,8 @@ public class StaffTicketService : IStaffTicketService
                                                     m.IsInternal
                                                 ))
                                                 .ToList(),
-                                            t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction)
+                                            t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction),
+                                            t.AssignedToStaffID == staffId && t.Status == TicketStatus.AwaitingInteraction
                                         ))
                                         .FirstOrDefaultAsync();
         return ticket;
@@ -117,5 +118,16 @@ public class StaffTicketService : IStaffTicketService
             return true;
         }
         return false;
+    }
+    public async Task<bool> MarkAsResolvedAsync(int ticketId, int staffId)
+    {
+        var targetTicket = _db.Tickets.Where(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId && t.Status == TicketStatus.AwaitingInteraction);
+
+        var result = await targetTicket
+                                .ExecuteUpdateAsync(setters => setters
+                                    .SetProperty(t => t.Status, TicketStatus.Resolved)
+                                    .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
+
+        return result == 1;
     }
 }

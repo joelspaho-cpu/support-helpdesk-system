@@ -4,9 +4,9 @@
 The staff side is the team behind customer operations. This is used by actual staff members.
 
 ## Scope
-**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; a role-based landing page; an advisor ticket list ("My tickets") with a "Take next ticket" button and a ticket-number lookup; a ticket viewer (conversation and internal notes) shared by advisors and Managers; reply; internal note; escalate L1 to L2 with a required note; status transitions; staff TOTP, built last so the core workflow can be tested with password-only login.
+**V1 (building now):** category table with routing and default priority; staff accounts on ASP.NET Core Identity; staff login; a role-based landing page; an advisor ticket list ("My tickets") with a "Take next ticket" button and a ticket-number lookup; a ticket viewer (conversation and internal notes) shared by advisors and Managers; reply; internal note; escalate L1 to L2 with a required note; status transitions (resolve, and close by the assigned advisor with a required note); staff TOTP, built last so the core workflow can be tested with password-only login.
 
-**Second pass:** work statuses, auto-assignment and the ticket pool, deadline-ordered queues, Manager UI for staff accounts, engineering referral, file uploads, SignalR, ticket history.
+**Second pass:** work statuses, closing tickets automatically 5 days after Resolved, auto-assignment and the ticket pool, deadline-ordered queues, Manager UI for staff accounts, engineering referral, file uploads, SignalR, ticket history.
 
 **Third pass:** Admin tools, Admin-defined roles with permissions, category tree and management UI, engineer & customer surveys, linked tickets, KPI dashboard, disposable-email blocking.
 
@@ -93,7 +93,7 @@ A ticket can be taken when it is at the advisor's level, nobody is assigned to i
 
 Two advisors pressing the button at the same moment must not both get the same ticket. The server first reads the top ticket's ID, then assigns it with a single `UPDATE` whose `WHERE` repeats every takeable condition plus that ID. If another advisor got there first, the update matches no rows and the server tries the next ticket, up to five times. The database applies one `UPDATE` to a row atomically, so exactly one advisor wins.
 
-"My tickets" lists the advisor's Open and AwaitingInteraction tickets, Open first (those are waiting on the advisor), then by priority and age. A ticket the advisor holds in AwaitingInteraction stays assigned to them and returns to Open when the customer replies.
+"My tickets" lists the advisor's Open and AwaitingInteraction tickets, Open first (those are waiting on the advisor), then by priority and age. A ticket the advisor holds in AwaitingInteraction stays assigned to them and returns to Open when the customer replies. A ticket also stays assigned through Resolved and Closed (see Ticket statuses).
 
 Assigning a ticket does not change `UpdatedAt`. `UpdatedAt` means "the customer can see something new", so it changes on replies and customer-visible status changes, not on assignment or internal notes.
 
@@ -122,20 +122,25 @@ Engineering referral *(second pass)*: engineers receive ticket escalations with 
 Open — awaiting advisor action
 AwaitingInteraction — advisor has replied, waiting on the customer
 Resolved — advisor considers it handled (customer can still reply)
-Closed — terminal (set automatically 5 days after Resolved, or by the customer)
+Closed — terminal (set by the customer, or by the assigned advisor with a required internal note; automatically 5 days after Resolved in the second pass)
 
 | From | To | Who |
 |------|-----|-----|
 | Open | AwaitingInteraction | Advisor posts a reply |
 | AwaitingInteraction | Open | Customer replies |
-| Open / AwaitingInteraction | Resolved | Advisor |
-| Resolved | Open | Customer replies within the 5 day reopen window |
-| Resolved | Closed | System, 5 days after Resolved |
+| AwaitingInteraction | Resolved | Assigned advisor |
+| Resolved | Open | Customer replies (within the 5 day reopen window once auto-close exists) |
+| Resolved | Closed | System, 5 days after Resolved *(second pass)* |
 | Open / AwaitingInteraction / Resolved | Closed | Customer ends it |
+| Open / AwaitingInteraction / Resolved | Closed | Assigned advisor, with a required internal note (for example, abuse) |
 
 A customer can close a ticket at any point, including while it is still Open.
 
 Only the assigned advisor can reply, and only while the ticket is Open or AwaitingInteraction (an allowlist); once the advisor has resolved a ticket, only the customer can reply. The customer can reply while the ticket is Open, AwaitingInteraction or Resolved, and any customer reply sets it back to Open. The viewer shows the reply box from a `CanReply` flag that the service computes from the same rule it enforces on save. The 5-day reopen window is not enforced yet: until auto-close exists, a customer reply reopens a Resolved ticket at any time.
+
+Only the assigned advisor can resolve a ticket, and only from AwaitingInteraction, which means the last public message is the advisor's. That reply should tell the customer they can still reply if the issue persists; this is a working rule for advisors, not something the system checks. The rule is a status check rather than a lookup of the last message's author: the two are equivalent because, today, only an advisor reply sets AwaitingInteraction and only a customer reply sets Open. Any new way of setting either status (for example a staff "reopen" action) breaks that equivalence, and this rule must be revisited. Resolving changes `UpdatedAt` and keeps the assignment, so a customer reply puts the ticket back in the same advisor's "My tickets". The viewer shows the "Mark as resolved" button to the assigned advisor while the ticket is Open or AwaitingInteraction, greyed out unless a `CanResolve` flag, computed from the same rule, is true. The rule itself is enforced by a single conditional `UPDATE`, so a customer reply that arrives first makes the resolve fail instead of being resolved over.
+
+The assigned advisor, at either level, can close a ticket that should not continue, for example in cases of abuse. A close requires an internal note giving the reason. The note and the status change are saved together in one save, so a closed ticket is never left without its reason. Closing changes `UpdatedAt` and keeps the assignment. There is one `Closed` status for both customer and staff closes (renamed from `ClosedByUser`).
 
 Closed is terminal. The reply box is hidden, and the server rejects any reply to a closed ticket regardless of what the client sends. Reopening uses the same ticket, not a new one.
 
@@ -177,6 +182,11 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - Managers see individual tickets in V1 through one viewer shared with advisors, rather than waiting for a Manager page of their own. Policies on nested folders stack, so a page inside the advisor folder could never admit a Manager; the viewer therefore has its own folder and its own policy. Sharing the page is safe because every write is checked in the service by rules that do not depend on the role alone.
 - Any advisor or Manager can view any ticket ("lenient viewing"). Limiting viewing to the assigned advisor ("need to know") was considered, but it breaks real work: a customer quoting an old ticket number, an advisor checking a ticket they escalated, a Manager monitoring. Restricting *actions* to the owner keeps the risk low. A finer rule (for example, viewing limited by level or by team) can be added in the service later without changing the page.
 - The ticket-number lookup submits to "My tickets" rather than to the viewer. Only the page that owns the box can show it again with the error and the typed number; the viewer's address carries the number in the path (`/TicketViewer/1234`), which a GET form cannot produce. The lookup uses a GET request because it only reads, so it needs no antiforgery token and the address can be bookmarked. The existence check asks the database "does this ticket exist?" rather than loading the whole ticket and throwing it away.
+- Resolving is allowed only from AwaitingInteraction, checked by status rather than by loading the last public message and checking its author. Both express "the advisor spoke last", and the status check needs no extra query and matches how `CanReply` works. It depends on statuses changing only through replies (see Ticket statuses).
+- One `Closed` status covers customer and staff closes, rather than `ClosedByUser` plus `ClosedByStaff`. Both behave identically (terminal, no replies), and two values would make every "is it closed?" rule list both, failing open when one is forgotten. Who closed a ticket is audit data: the required note records it for staff closes, and the ticket history table will record it for customers *(second pass)*.
+- Resolve and close are separate actions, not one form with a status dropdown. Resolve carries no text (the advisor's last reply is the message to the customer), while close needs an internal note; one shared text box would sometimes be customer-visible and sometimes internal, and the "note required only when closing" rule would need hand-written validation. Separate forms keep one handler per action and one service method per action.
+- A closed ticket stays assigned. Closed tickets are neither takeable nor listed in "My tickets", so clearing the assignee would change nothing, and it would lose who owned the ticket at the end.
+- Any assigned advisor can close for abuse, not only L2. Requiring escalation first would leave an L1 stuck with an abusive conversation; the required note makes misuse visible, and Managers reviewing closes belongs to the second-pass Manager UI.
 
 ## Open questions
 - Staff email: corporate domain vs free addresses for the demo
@@ -185,5 +195,5 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - Demo access with mandatory TOTP: an interviewer logging in as a demo advisor cannot be expected to enrol an authenticator for someone else's account. Options: exempt demo accounts behind a clearly named setting, show the demo account's current code on the demo login page, let visitors enrol their own authenticator on first login, or keep TOTP mandatory and demonstrate it in a recording. Exempting demo accounts also weakens the staff password policy's reasoning (see Decisions and alternatives).
 - Whether an advisor may hold unlimited active tickets. If a cap is added, `TakeNextTicketAsync` must enforce it; hiding the button does not.
 - Managers can open any ticket in the viewer in V1, but have no ticket list and no lookup box yet (the box sits on the advisor dashboard). Open: whether the Manager ticket list is V1 or part of the second-pass Manager UI, and whether Admins see tickets at all.
-- Closing tickets automatically 5 days after Resolved needs a background job, a record of when the ticket was resolved, and a status for system closes (the enum only has `ClosedByUser`). Decide before building status transitions.
+- Auto-close (second pass) needs a background job and a record of when the ticket was resolved (a `ResolvedAt` column or the history table; `UpdatedAt` will not do, because customer replies change it). System closes use the same `Closed` status.
 - Demo dashboard content: nothing seeds tickets, so a visitor logging in as a demo advisor sees an empty queue. Options: seed sample tickets for the demo deployment only, or ask visitors to raise a ticket as a customer first.

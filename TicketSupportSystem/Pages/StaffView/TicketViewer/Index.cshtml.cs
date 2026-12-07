@@ -73,4 +73,15 @@ public class IndexModel : PageModel
         TempData["ErrorMessage"] = "You are not permitted to reply to this ticket";
         return RedirectToPage();
     }
+    public async Task<IActionResult> OnPostMarkResolvedAsync(int id)
+    {
+        if (!int.TryParse(_userManager.GetUserId(User), out var staffId))
+        {
+            return RedirectToPage("/AccessDenied");
+        }
+        var result = await _staffTickets.MarkAsResolvedAsync(id, staffId);
+        if (!result) { TempData["ErrorMessage"] = "You cannot mark this ticket as resolved"; return RedirectToPage(); }
+        TempData["SuccessMessage"] = "You have successfully marked this ticket as resolved";
+        return RedirectToPage();
+    }
 }

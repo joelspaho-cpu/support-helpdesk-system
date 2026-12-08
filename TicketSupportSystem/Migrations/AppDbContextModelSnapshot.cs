@@ -17,7 +17,7 @@ namespace TicketSupportSystem.Migrations
         {
 #pragma warning disable 612, 618
             modelBuilder
-                .HasAnnotation("ProductVersion", "10.0.14")
+                .HasAnnotation("ProductVersion", "10.0.15")
                 .HasAnnotation("Relational:MaxIdentifierLength", 63);
 
             NpgsqlModelBuilderExtensions.UseIdentityByDefaultColumns(modelBuilder);
@@ -289,6 +289,9 @@ namespace TicketSupportSystem.Migrations
 
                     b.Property<bool>("IsInternal")
                         .HasColumnType("boolean");
+
+                    b.Property<int>("NoteType")
+                        .HasColumnType("integer");
 
                     b.Property<DateTime>("PostedAt")
                         .HasColumnType("timestamp with time zone");

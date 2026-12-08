@@ -1,4 +1,5 @@
 @page "{id:int}"
+@using TicketSupportSystem.Models
 @model TicketSupportSystem.Pages.StaffView.TicketViewer.IndexModel
 @{ ViewData["Title"] = $"Ticket #{Model.Ticket.TicketID}"; }
 
@@ -31,9 +32,14 @@
         {
             foreach (var msg in Model.Ticket.Messages.Where(m => m.IsInternal))
             {
-                <div class="internal-note border-start border-3 border-warning bg-warning-subtle rounded-end p-2 mb-2">
+                var isClosing = msg.NoteType == NoteType.Closing;
+                <div class="internal-note border-start border-3 @(isClosing ? "border-danger bg-danger-subtle" : "border-warning bg-warning-subtle") rounded-end p-2 mb-2">
                     <p class="mb-1 small">
                         <strong>@msg.AuthorName</strong>
+                        @if (isClosing)
+                        {
+                            <span class="badge text-bg-danger">Closed</span>
+                        }
                         <span class="text-muted">@msg.PostedAt.ToString("dd MMM yyyy HH:mm")</span>
                     </p>
                     <p class="message-body mb-0">@msg.Response</p>
@@ -116,6 +122,30 @@
             <p class="text-muted small mt-4 mb-0">
                 Replies are open to the assigned advisor while the ticket is Open or Awaiting interaction.
             </p>
+        }
+        @if (Model.Ticket.CanClose)
+        {
+            // Start open after a failed submit, otherwise the error would be hidden.
+            var showCloseForm = ViewData.ModelState[nameof(Model.InternalCloseText)]?.Errors.Count > 0;
+            <div class="border rounded mt-3 px-3 py-2">
+                <div class="d-flex justify-content-between align-items-center gap-3">
+                    <span class="text-muted small">Need to end this ticket? The customer won't be able to reply, and it can't be reopened.</span>
+                    <button type="button" class="btn btn-outline-danger text-nowrap"
+                            data-bs-toggle="collapse" data-bs-target="#close-form"
+                            aria-controls="close-form" aria-expanded="@(showCloseForm ? "true" : "false")">Close ticket</button>
+                </div>
+                <div id="close-form" class="collapse @(showCloseForm ? "show" : "")">
+                    <form method="post" asp-page-handler="MarkClosed" class="border-top mt-2 pt-3 pb-1">
+                        <label asp-for="InternalCloseText" class="form-label small fw-bold">Reason for closing</label>
+                        <textarea asp-for="InternalCloseText" class="form-control mb-1" rows="3"
+                                  placeholder="Only staff can see this."></textarea>
+                        <span asp-validation-for="InternalCloseText" class="text-danger small d-block mb-2"></span>
+                        <div class="text-end">
+                            <button type="submit" class="btn btn-danger">Confirm and close</button>
+                        </div>
+                    </form>
+                </div>
+            </div>
         }
     </section>
 </div>

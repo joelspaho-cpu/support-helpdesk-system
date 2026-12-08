@@ -18,7 +18,8 @@ public record StaffTicketView(
     List<StaffMessageView> Messages,
     bool CanReply,
     bool CanResolve,
-    bool CanAddNote);
+    bool CanAddNote,
+    bool CanClose);
 
 // One message on the ticket: a customer reply, an advisor reply, or an internal note.
 public record StaffMessageView(
@@ -26,4 +27,5 @@ public record StaffMessageView(
     DateTime PostedAt,
     string AuthorName,
     bool ByStaff,
-    bool IsInternal);
+    bool IsInternal,
+    NoteType NoteType);

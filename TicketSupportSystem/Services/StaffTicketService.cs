@@ -77,12 +77,14 @@ public class StaffTicketService : IStaffTicketService
                                                         ? m.ResponseByStaff.DisplayName
                                                         : m.ResponseByUser!.DisplayName,
                                                     m.ResponseByStaffID != null,
-                                                    m.IsInternal
+                                                    m.IsInternal,
+                                                    m.NoteType
                                                 ))
                                                 .ToList(),
                                             t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction),
                                             t.AssignedToStaffID == staffId && t.Status == TicketStatus.AwaitingInteraction,
-                                            isManager || t.AssignedToStaffID == staffId || _db.Messages.Any(m => m.TicketID == ticketId && m.ResponseByStaffID == staffId)
+                                            isManager || t.AssignedToStaffID == staffId || _db.Messages.Any(m => m.TicketID == ticketId && m.ResponseByStaffID == staffId),
+                                            t.AssignedToStaffID == staffId && t.Status != TicketStatus.Closed
                                         ))
                                         .FirstOrDefaultAsync();
         return ticket;
@@ -145,12 +147,39 @@ public class StaffTicketService : IStaffTicketService
         {
             ResponseByStaffID = staffId,
             IsInternal = true,
+            NoteType = NoteType.Regular,
             PostedAt = DateTime.UtcNow,
             Response = text,
             TicketID = ticketId,
             IPAddress = ipAddress
         };
         if (targetTicket.Status != TicketStatus.Closed) targetTicket.UpdatedAt = DateTime.UtcNow;
+        await _db.Messages.AddAsync(message);
+        await _db.SaveChangesAsync();
+        return true;
+    }
+    public async Task<bool> CloseTicketAsync(int ticketId, int staffId, string note, string ipAddress)
+    {
+        var targetTicket = await _db.Tickets.FirstOrDefaultAsync(t => t.TicketID == ticketId);
+        if (targetTicket == null) return false;
+
+        if (targetTicket.AssignedToStaffID != staffId) return false;
+        if (targetTicket.Status == TicketStatus.Closed) return false;
+        if (string.IsNullOrWhiteSpace(note)) return false;
+
+
+        targetTicket.Status = TicketStatus.Closed;
+        targetTicket.UpdatedAt = DateTime.UtcNow;
+        Message message = new Message
+        {
+            Response = note,
+            TicketID = ticketId,
+            ResponseByStaffID = staffId,
+            PostedAt = DateTime.UtcNow,
+            IsInternal = true,
+            NoteType = NoteType.Closing,
+            IPAddress = ipAddress
+        };
         await _db.Messages.AddAsync(message);
         await _db.SaveChangesAsync();
         return true;

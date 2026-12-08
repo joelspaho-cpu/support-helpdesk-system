@@ -11,4 +11,5 @@ public interface IStaffTicketService
     Task<bool> AddStaffReplyAsync(int ticketId, int staffId, string text, string ipAddress);
     Task<bool> MarkAsResolvedAsync(int ticketId, int staffId);
     Task<bool> AddInternalNoteAsync(int ticketId, int staffId, string text, string ipAddress, bool isManager);
+    Task<bool> CloseTicketAsync(int ticketId, int staffId, string note, string ipAddress);
 }

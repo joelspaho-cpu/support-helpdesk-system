@@ -17,6 +17,7 @@ public class Message
     public int? ResponseByStaffID {get; set;}
     public DateTime PostedAt {get; set;}
     public bool IsInternal {get; set;}
+    public NoteType NoteType {get; set;}
     [Required, MaxLength(45)]
     public required string IPAddress {get; set;}
 }

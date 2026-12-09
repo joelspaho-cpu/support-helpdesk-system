@@ -98,30 +98,31 @@ public class StaffTicketService : IStaffTicketService
     // (an allowlist: not on Resolved or Closed). GetTicketForStaffAsync computes CanReply from the same rule.
     public async Task<bool> AddStaffReplyAsync(int ticketId, int staffId, string text, string ipAddress)
     {
-        var targetTicket = await _db.Tickets.FirstOrDefaultAsync(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId);
-        if (targetTicket == null) return false;
+        var targetTicket = _db.Tickets.Where(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId && (t.Status == TicketStatus.AwaitingInteraction || t.Status == TicketStatus.Open));
 
-        if (targetTicket.Status == TicketStatus.Open || targetTicket.Status == TicketStatus.AwaitingInteraction)
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var result = await targetTicket.ExecuteUpdateAsync(setters => setters
+                                    .SetProperty(t => t.Status, TicketStatus.AwaitingInteraction)
+                                    .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
+        if (result != 1) return false;
+
+        var message = new Message
         {
-            var message = new Message
-            {
-                TicketID = ticketId,
-                Response = text,
-                ResponseByStaffID = staffId,
-                IPAddress = ipAddress,
-                PostedAt = DateTime.UtcNow,
-                IsInternal = false
-            };
+            TicketID = ticketId,
+            Response = text,
+            ResponseByStaffID = staffId,
+            IPAddress = ipAddress,
+            PostedAt = DateTime.UtcNow,
+            IsInternal = false
+        };
 
-            targetTicket.Status = TicketStatus.AwaitingInteraction;
-            targetTicket.UpdatedAt = DateTime.UtcNow;
-
-            _db.Messages.Add(message);
-            await _db.SaveChangesAsync();
-            return true;
-        }
-        return false;
+        _db.Messages.Add(message);
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
+        return true;
     }
+
     public async Task<bool> MarkAsResolvedAsync(int ticketId, int staffId)
     {
         var targetTicket = _db.Tickets.Where(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId && t.Status == TicketStatus.AwaitingInteraction);

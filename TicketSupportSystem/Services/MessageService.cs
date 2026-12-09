@@ -25,10 +25,14 @@ public class MessageService : IMessageService
     // A customer can reply while the ticket is Open, AwaitingInteraction or Resolved (an allowlist, so a
     // status added later is refused until someone decides otherwise). Any reply puts the ticket back to Open.
     public async Task<bool> AddUserReplyAsync(int ticketId, int userId, string text, string ipAddress)
-    {
-        var ticket = await _db.Tickets.FirstOrDefaultAsync(t => t.TicketID == ticketId && t.UserID == userId);
-        if (ticket == null) return false;
-        if (ticket.Status is not (TicketStatus.Open or TicketStatus.AwaitingInteraction or TicketStatus.Resolved)) return false;
+    {        
+        var target = _db.Tickets.Where(t => t.TicketID == ticketId && t.UserID == userId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction || t.Status == TicketStatus.Resolved));
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var result = await target.ExecuteUpdateAsync(setters => setters
+                                    .SetProperty(t => t.Status, TicketStatus.Open)
+                                    .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
+        if (result == 0) return false;
 
         Message message = new Message
         {
@@ -39,10 +43,10 @@ public class MessageService : IMessageService
             PostedAt = DateTime.UtcNow,
             IsInternal = false,
         };
-        ticket.Status = TicketStatus.Open;
-        ticket.UpdatedAt = DateTime.UtcNow;
+
         _db.Messages.Add(message);
         await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return true;
     }
 }

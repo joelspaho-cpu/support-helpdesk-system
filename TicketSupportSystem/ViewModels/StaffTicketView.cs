@@ -19,7 +19,8 @@ public record StaffTicketView(
     bool CanReply,
     bool CanResolve,
     bool CanAddNote,
-    bool CanClose);
+    bool CanClose,
+    bool CanEscalate);
 
 // One message on the ticket: a customer reply, an advisor reply, or an internal note.
 public record StaffMessageView(

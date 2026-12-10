@@ -5,5 +5,6 @@ namespace TicketSupportSystem.Models;
 public enum NoteType
 {
     Regular = 0,
-    Closing = 1
+    Closing = 1,
+    Escalation = 2
 }

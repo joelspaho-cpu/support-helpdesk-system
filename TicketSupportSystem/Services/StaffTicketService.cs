@@ -1,4 +1,5 @@
 using Microsoft.EntityFrameworkCore;
+using Org.BouncyCastle.Asn1.X509;
 using TicketSupportSystem.Data;
 using TicketSupportSystem.Models;
 using TicketSupportSystem.ViewModels;
@@ -53,6 +54,7 @@ public class StaffTicketService : IStaffTicketService
 
     public async Task<StaffTicketView?> GetTicketForStaffAsync(int ticketId, int staffId, bool isManager)
     {
+        var highestLevel = Enum.GetValues<Level>().Max();
         var ticket = await _db.Tickets
                                         .Where(t => t.TicketID == ticketId)
                                         .Select(t => new StaffTicketView(
@@ -84,7 +86,8 @@ public class StaffTicketService : IStaffTicketService
                                             t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction),
                                             t.AssignedToStaffID == staffId && t.Status == TicketStatus.AwaitingInteraction,
                                             isManager || t.AssignedToStaffID == staffId || _db.Messages.Any(m => m.TicketID == ticketId && m.ResponseByStaffID == staffId),
-                                            t.AssignedToStaffID == staffId && t.Status != TicketStatus.Closed
+                                            t.AssignedToStaffID == staffId && t.Status != TicketStatus.Closed,
+                                            t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction) && t.Level < highestLevel
                                         ))
                                         .FirstOrDefaultAsync();
         return ticket;
@@ -183,6 +186,36 @@ public class StaffTicketService : IStaffTicketService
         };
         await _db.Messages.AddAsync(message);
         await _db.SaveChangesAsync();
+        return true;
+    }
+    public async Task<bool> EscalateTicketAsync(int ticketId, int staffId, string note, string ipAddress, Level targetLevel)
+    {
+        if (string.IsNullOrWhiteSpace(note)) return false;
+        if (!Enum.IsDefined(targetLevel)) return false;
+        var ticket = _db.Tickets.Where(t => t.TicketID == ticketId && t.AssignedToStaffID == staffId && (t.Status == TicketStatus.Open || t.Status == TicketStatus.AwaitingInteraction) && t.Level < targetLevel);
+
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+        var result = await ticket.ExecuteUpdateAsync(setters => setters
+                                    .SetProperty(t => t.Level, targetLevel)
+                                    .SetProperty(t => t.AssignedToStaffID, (int?)null)
+                                    .SetProperty(t => t.UpdatedAt, DateTime.UtcNow));
+
+        if (result != 1) return false;
+
+        Message message = new Message
+        {
+            Response = note,
+            TicketID = ticketId,
+            ResponseByStaffID = staffId,
+            PostedAt = DateTime.UtcNow,
+            IsInternal = true,
+            NoteType = NoteType.Escalation,
+            IPAddress = ipAddress
+        };
+        
+        await _db.Messages.AddAsync(message);
+        await _db.SaveChangesAsync();
+        await transaction.CommitAsync();
         return true;
     }
 }

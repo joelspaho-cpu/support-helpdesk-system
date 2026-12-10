@@ -110,11 +110,15 @@ Deadlines are stored on the ticket rather than computed, so they survive transfe
 Tickets are ordered by the values above, and one approaching its deadline moves to the top of the queue. Assignment itself is sticky - the advisor's view re-sorts, the ticket is not reassigned.
 
 ## Escalation
-L1 to L2: escalation is triggered by L1, no special explanation required but notes are required to indicate why they are transferring (business rule)
+The assigned advisor can escalate a ticket that is Open or AwaitingInteraction to any higher level, and must give a reason. Staff see the levels as departments ("EMEA Level 1", "EMEA Level 2"); the names are display only, and the code and database keep the `Level` enum.
 
-Escalating flips the ticket's level and clears the assignment, and the note is written as an internal message. The status is retained; the ticket may sit in the waiting pool until an L2 picks it up. Because "Take next ticket" accepts both Open and AwaitingInteraction, an escalated ticket that is waiting on the customer can still be taken by an L2.
+Escalating raises the ticket's level, clears the assignment and changes `UpdatedAt`, and the reason is saved as an internal note of type Escalation (shown in a different colour) in the same transaction. The status is retained; the ticket waits in the pool until an advisor at the new level takes it. Because "Take next ticket" accepts both Open and AwaitingInteraction, an escalated ticket that is waiting on the customer can still be taken. The advisor stays on the ticket's page afterwards: they can no longer reply, but they can still add notes, because the escalation note makes them an author on the ticket.
 
-L2 to L1: generally not allowed in exceptional cases it can happen (i.e advisor leaving)
+The rule is enforced by one conditional `UPDATE` (assigned to this advisor, allowed status, ticket level below the target), so a repeated submit matches no row and is refused. The viewer shows the form from a `CanEscalate` flag computed from the same rule; at the highest level the button is shown disabled.
+
+Escalation only goes upwards: advisors cannot move a ticket to their own level or a lower one. A senior advisor is already briefed on the case, so passing it back down wastes that. Exceptional moves (for example, an advisor leaving) are a Manager reassignment *(second pass, Manager UI)*.
+
+Engineering is not a level. Referring a ticket to engineering will be a separate request for technical assistance (RTA): the advisor fills in a template and it reaches an engineer, while the ticket stays where it is *(second pass)*.
 
 Engineering referral *(second pass)*: engineers receive ticket escalations with the template in front of them, they will be able to review any attachments and respond to a separate conversation linked to that ticket. Engineering team is not related to the ticket any other way however
 
@@ -186,12 +190,12 @@ Each row records its actor with an explicit `ActorType` (User, Staff or System, 
 - One `Closed` status covers customer and staff closes, rather than `ClosedByUser` plus `ClosedByStaff`. Both behave identically (terminal, no replies), and two values would make every "is it closed?" rule list both, failing open when one is forgotten. Who closed a ticket is audit data: the required note records it for staff closes, and the ticket history table will record it for customers *(second pass)*.
 - Resolve and close are separate actions, not one form with a status dropdown. Resolve carries no text (the advisor's last reply is the message to the customer), while close needs an internal note; one shared text box would sometimes be customer-visible and sometimes internal, and the "note required only when closing" rule would need hand-written validation. Separate forms keep one handler per action and one service method per action.
 - A closed ticket stays assigned. Closed tickets are neither takeable nor listed in "My tickets", so clearing the assignee would change nothing, and it would lose who owned the ticket at the end.
+- Escalation may skip levels (once more levels exist, L1 could go straight to L3), rather than only one step at a time. The one-step rule was considered; it is easy to enforce but adds a rule to keep track of for little gain, and Managers monitor escalations. The level order is what the rule relies on, so the `Level` enum is ordered by seniority and must never be renumbered.
 - Any assigned advisor can close for abuse, not only L2. Requiring escalation first would leave an L1 stuck with an abusive conversation; the required note makes misuse visible, and Managers reviewing closes belongs to the second-pass Manager UI.
 
 ## Open questions
 - Staff email: corporate domain vs free addresses for the demo
 - Whether SLA deadlines should count business days only, and how holidays are handled
-- Whether L2 to L1 de-escalation is modelled at all or handled by a Manager reassigning
 - Demo access with mandatory TOTP: an interviewer logging in as a demo advisor cannot be expected to enrol an authenticator for someone else's account. Options: exempt demo accounts behind a clearly named setting, show the demo account's current code on the demo login page, let visitors enrol their own authenticator on first login, or keep TOTP mandatory and demonstrate it in a recording. Exempting demo accounts also weakens the staff password policy's reasoning (see Decisions and alternatives).
 - Whether an advisor may hold unlimited active tickets. If a cap is added, `TakeNextTicketAsync` must enforce it; hiding the button does not.
 - Managers can open any ticket in the viewer in V1, but have no ticket list and no lookup box yet (the box sits on the advisor dashboard). Open: whether the Manager ticket list is V1 or part of the second-pass Manager UI, and whether Admins see tickets at all.

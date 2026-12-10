@@ -20,3 +20,14 @@
     color: var(--bs-warning-text-emphasis);
     margin-bottom: 0.25rem;
 }
+
+/* Actions menu: room for the one-line explanation under each item. */
+.actions-menu {
+    min-width: 17rem;
+}
+
+.actions-menu .dropdown-item {
+    white-space: normal;
+    padding-top: 0.5rem;
+    padding-bottom: 0.5rem;
+}

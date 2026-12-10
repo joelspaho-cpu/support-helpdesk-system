@@ -1,3 +1,4 @@
+using TicketSupportSystem.Models;
 using TicketSupportSystem.ViewModels;
 
 namespace TicketSupportSystem.Services;
@@ -12,4 +13,5 @@ public interface IStaffTicketService
     Task<bool> MarkAsResolvedAsync(int ticketId, int staffId);
     Task<bool> AddInternalNoteAsync(int ticketId, int staffId, string text, string ipAddress, bool isManager);
     Task<bool> CloseTicketAsync(int ticketId, int staffId, string note, string ipAddress);
+    Task<bool> EscalateTicketAsync(int ticketId, int staffId, string note, string ipAddress, Level targetLevel);
 }

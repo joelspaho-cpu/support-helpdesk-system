@@ -265,11 +265,35 @@ public class VerificationService : IVerificationService
     {
         if (pending.AttemptCount >= MaxAttempts) return VerificationResult.TooManyAttempts;
         if (pending.ExpiresAt <= DateTime.UtcNow) return VerificationResult.Expired; // expired if code has expired, ratelimit if user has tried entering code too many times
-        
+
+        // The checks above read a loaded copy and only give an early, specific answer.
+        // The real limit is this database update: the attempt is counted before the code is compared,
+        // so parallel guesses cannot all read the same count.
+        if (!await TryRecordCodeAttemptAsync(pending))
+            return pending.ExpiresAt <= DateTime.UtcNow ? VerificationResult.Expired : VerificationResult.TooManyAttempts;
+
         bool verify = _codehash.Verify(enteredCode.ToString(), pending.CodeHash);
-        if (!verify) { pending.AttemptCount++; await _db.SaveChangesAsync(); return VerificationResult.InvalidCode; }
+        if (!verify) return VerificationResult.InvalidCode; // already counted above
 
         return VerificationResult.Success;
+    }
+
+    // One conditional update: adds 1 only while the challenge has attempts left and has not expired.
+    // Returns false when no row changed. ICodeChallenge covers two tables, so pick the right one.
+    private async Task<bool> TryRecordCodeAttemptAsync(ICodeChallenge pending)
+    {
+        var now = DateTime.UtcNow;
+        var rowsUpdated = pending switch
+        {
+            PendingRegistration registration => await _db.PendingRegistrations
+                .Where(p => p.Id == registration.Id && p.AttemptCount < MaxAttempts && p.ExpiresAt > now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.AttemptCount, p => p.AttemptCount + 1)),
+            PendingLogin login => await _db.PendingLogins
+                .Where(p => p.ID == login.ID && p.AttemptCount < MaxAttempts && p.ExpiresAt > now)
+                .ExecuteUpdateAsync(setters => setters.SetProperty(p => p.AttemptCount, p => p.AttemptCount + 1)),
+            _ => throw new ArgumentException($"Unknown code challenge type: {pending.GetType().Name}", nameof(pending))
+        };
+        return rowsUpdated == 1;
     }
     private async Task<bool> TryRecordSendAsync(string email, SendPurpose purpose)
     {

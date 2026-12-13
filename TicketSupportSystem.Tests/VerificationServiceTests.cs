@@ -28,7 +28,7 @@ public class VerificationServiceTests : IDisposable
         var userService = new UserService(_db, hasher, _testemail);
         var appOptions = Options.Create(new AppOptions { BaseUrl = "https://test.local" });
 
-        _sut = new VerificationService(appOptions, _db, hasher, _testemail, codeHasher, userService);
+        _sut = new VerificationService(appOptions, _db, hasher, _testemail, codeHasher, userService, new SqliteUniqueViolationDetection());
     }
     [Fact]
     public async Task Verify_User_And_Create_Account_with_correct_code()

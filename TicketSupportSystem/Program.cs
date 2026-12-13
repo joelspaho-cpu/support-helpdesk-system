@@ -71,6 +71,7 @@ builder.Services.Configure<SecurityStampValidatorOptions>(o => o.ValidationInter
 builder.Services.AddScoped<IEmailService, EmailService>();
 builder.Services.Configure<CodeHashingServiceOptions>(builder.Configuration.GetSection("Verification"));
 builder.Services.AddScoped<ICodeHashingService, CodeHashingService>();
+builder.Services.AddSingleton<IUniqueViolationDetection, UniqueViolationDetection>();
 builder.Services.AddScoped<IVerificationService, VerificationService>();
 builder.Services.AddScoped<ICategoryService, CategoryService>();
 builder.Services.AddScoped<StaffSeeder>();

@@ -14,6 +14,7 @@ public class VerificationService : IVerificationService
     private readonly IEmailService _email;
     private readonly ICodeHashingService _codehash;
     private readonly IUserService _user;
+    private readonly IUniqueViolationDetection _uniqueViolation;
     private readonly string _baseurl;
     public int MaxAttempts { get; set; } = 7;
     public int MaxResends { get; set; } = 7;
@@ -21,7 +22,7 @@ public class VerificationService : IVerificationService
     public int ResendWindowMinutes { get; set; } = 60;
     public int ResetLinkLifetimeMinutes { get; set; } = 30;
 
-    public VerificationService(IOptions<AppOptions> appOptions, AppDbContext db, IHashingService hash, IEmailService email, ICodeHashingService codehash, IUserService user)
+    public VerificationService(IOptions<AppOptions> appOptions, AppDbContext db, IHashingService hash, IEmailService email, ICodeHashingService codehash, IUserService user, IUniqueViolationDetection uniqueViolation)
     {
         _baseurl = appOptions.Value.BaseUrl;
         _db = db;
@@ -29,6 +30,7 @@ public class VerificationService : IVerificationService
         _email = email;
         _codehash = codehash;
         _user = user;
+        _uniqueViolation = uniqueViolation;
     }
 // REGISTRATION
     public async Task<Guid?> StartAsync(string displayName, string email, string password, string region, string language, bool has2fa)
@@ -174,7 +176,6 @@ public class VerificationService : IVerificationService
         string formattedEmail = email.Trim().ToLowerInvariant();
         
         var result = await TryRecordSendAsync(formattedEmail, SendPurpose.Reset);
-        await _db.SaveChangesAsync();
         if (result == false) return false;
 
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == formattedEmail);
@@ -297,33 +298,32 @@ public class VerificationService : IVerificationService
     }
     private async Task<bool> TryRecordSendAsync(string email, SendPurpose purpose)
     {
-        var record = await _db.EmailSends.FirstOrDefaultAsync(e => e.Email == email && e.Purpose == purpose);
+        var now = DateTime.UtcNow; 
+        var record = _db.EmailSends.Where(e => e.Email == email && e.Purpose == purpose && (e.ResendCount < MaxResends || e.Expiry <= now));
+        var rowsUpdated = await record.ExecuteUpdateAsync(setters => setters
+            .SetProperty(e => e.ResendCount, e => e.Expiry <= now ? 1 : e.ResendCount + 1)
+            .SetProperty(e => e.Expiry, e => e.Expiry <= now ? now.AddMinutes(ResendWindowMinutes) : e.Expiry));
+        if (rowsUpdated == 1) return true;
 
-            if (record == null) // if email doesnt exist, add to emailsend, return true
-            {
-                    _db.EmailSends.Add(new EmailSend
-                    {
-                        Email = email,
-                        ResendCount = 1,
-                        Expiry = DateTime.UtcNow.AddMinutes(ResendWindowMinutes),
-                        Purpose = purpose
-                    });
-            return true;
-            }
-
-        bool windowActive = record.Expiry > DateTime.UtcNow; // if email exists, check against this condition
-
-        if (!windowActive)
+        var newSend = new EmailSend
         {
-            record.ResendCount = 1; // if email exists but window isnot active, we set count to one return true and give a fresh 60 minutes to send new codes
-            record.Expiry = DateTime.UtcNow.AddMinutes(ResendWindowMinutes);
+            Email = email,
+            ResendCount = 1,
+            Expiry = now.AddMinutes(ResendWindowMinutes),
+            Purpose = purpose
+        };
+        try
+        {
+            _db.EmailSends.Add(newSend);
+            await _db.SaveChangesAsync();
             return true;
         }
-
-        if (record.ResendCount >= MaxResends) return false; // last check, ensure that after checking validity and whether window active, if we are at max resends we cannot do anything
-
-        record.ResendCount++;
-        return true;
+        catch (DbUpdateException ex) when (_uniqueViolation.IsUniqueViolation(ex))
+        {
+            // Duplicate: the row exists and is at the limit, or a simultaneous first send created it a moment ago.
+            _db.Entry(newSend).State = EntityState.Detached;
+            return false;
+        }
     }
     private string BuildCodeEmail(string code)
     {

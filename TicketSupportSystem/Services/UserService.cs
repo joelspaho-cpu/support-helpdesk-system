@@ -10,13 +10,13 @@ public class UserService : IUserService
     private readonly AppDbContext _db;
     private readonly IHashingService _hasher;
     private readonly IEmailService _email;
-    public string AccountCreateSuccessEmail =
+    private string AccountCreateSuccessEmail =
     """
     <p style="font-family: Arial, sans-serif; color: #333333; font-size: 16px;">
       Welcome! Your account has been created.
     </p>
     """;
-    public int MaxLoginAttempts = 7;
+    private const int MaxLoginAttempts = 7;
     public UserService(AppDbContext db, IHashingService hash, IEmailService email)
     {
         _db = db;
@@ -28,21 +28,18 @@ public class UserService : IUserService
         string formattedEmail = email.Trim().ToLowerInvariant();
         var user = await _db.Users.FirstOrDefaultAsync(u => u.Email == formattedEmail);
         if (user == null) { _hasher.DummyHashVerify(password);  return new LoginOutcome(LoginResult.InvalidCredentials); } // prevention against timing
-        if (user.Status != UserStatus.Active) return new LoginOutcome(LoginResult.Locked);
+        var result = await TryRecordLoginAttemptAsync(user.UserID);
+        if (!result) return new LoginOutcome(LoginResult.Locked);
         HashCheckResult verifyPassword = _hasher.Verify(password, user.PasswordHash);
         if (verifyPassword == HashCheckResult.Failed) {
-            user.LoginAttempts++;
-            if (user.LoginAttempts >= MaxLoginAttempts) {
-                user.Status = UserStatus.Locked;
-                await _db.SaveChangesAsync();
-                return new LoginOutcome(LoginResult.Locked);}
-            await _db.SaveChangesAsync();    
             return new LoginOutcome(LoginResult.InvalidCredentials);
         }
-        if (verifyPassword == HashCheckResult.SuccessRehashNeeded) user.PasswordHash = _hasher.Hash(password);
+        if (verifyPassword == HashCheckResult.SuccessRehashNeeded) {
+            user.PasswordHash = _hasher.Hash(password);
+            await _db.SaveChangesAsync(); }
 
-        user.LoginAttempts = 0;
-        await _db.SaveChangesAsync();
+        var rowsUpdated = await _db.Users.Where(u => u.UserID == user.UserID).ExecuteUpdateAsync(setters => setters.SetProperty(u => u.LoginAttempts, 0));
+        if (rowsUpdated == 0) return new LoginOutcome(LoginResult.InvalidCredentials);
         return new LoginOutcome(LoginResult.Success, user);
     }
     public async Task<int?> RegisterAsync(string displayName, string email, string password, string region, string language, bool has2fa)
@@ -135,5 +132,15 @@ public class UserService : IUserService
         
         await _db.SaveChangesAsync();
         return true;
+    }
+
+    private async Task<bool> TryRecordLoginAttemptAsync(int userId)
+    {
+        var targetUser = _db.Users.Where(u => u.UserID == userId && u.Status == UserStatus.Active && u.LoginAttempts < MaxLoginAttempts);
+
+        var rowsUpdated = await targetUser.ExecuteUpdateAsync(
+            setters => setters.SetProperty(u => u.LoginAttempts, u => u.LoginAttempts + 1));
+
+        return rowsUpdated == 1;
     }
 }

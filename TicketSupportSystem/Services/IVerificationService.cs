@@ -8,7 +8,7 @@ public interface IVerificationService
     Task<VerificationResult> RegisterVerifyAsync(Guid id, int enteredCode);
     Task<ResendResult> ResendAsync(Guid id);
     Task<ResendStatus> GetResendStatusAsync(Guid id);
-    Task<Guid?> StartLoginAsync(int userId, bool isPersistent);
+    Task<StartLoginOutcome> StartLoginAsync(int userId, bool isPersistent);
     Task<TwoFactorOutcome> TwoFactorVerifyAsync(Guid id, int enteredCode);
     Task<ResendStatus> GetResendStatusLoginAsync(Guid id);
     Task<ResendResult> ResendLoginAsync(Guid id);

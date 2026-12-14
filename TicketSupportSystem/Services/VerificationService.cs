@@ -105,15 +105,29 @@ public class VerificationService : IVerificationService
         return ResendResult.Success;
     }
 // LOGIN
-    public async Task<Guid?> StartLoginAsync(int userId, bool isPersistent)
+    public async Task<StartLoginOutcome> StartLoginAsync(int userId, bool isPersistent)
     {
         var user = await _db.Users.FirstOrDefaultAsync(u => u.UserID == userId);
-        if (user == null) return null;
-        await _db.PendingLogins.Where(p => p.UserID == userId).ExecuteDeleteAsync();
-        
+        if (user == null) return new StartLoginOutcome(StartLoginResult.NotFound);
+
         var normalisedEmail = user.Email.Trim().ToLowerInvariant();
-        if (!await TryRecordSendAsync(normalisedEmail, SendPurpose.Verification)) return null;
-        
+        if (!await TryRecordSendAsync(normalisedEmail, SendPurpose.Verification))
+        {
+            // No new email allowed. The last code still works if its challenge has not expired and has attempts left
+            // (the same conditions TryRecordCodeAttemptAsync enforces), so send the user back to it.
+            var now = DateTime.UtcNow;
+            var lastChallengeId = await _db.PendingLogins
+                .Where(p => p.UserID == userId && p.AttemptCount < MaxAttempts && p.ExpiresAt > now)
+                .Select(p => (Guid?)p.ID)
+                .FirstOrDefaultAsync();
+            return lastChallengeId == null
+                ? new StartLoginOutcome(StartLoginResult.TooManySends)
+                : new StartLoginOutcome(StartLoginResult.UseLastCode, lastChallengeId);
+        }
+
+        // Only delete the old challenge once we know a new one can be sent.
+        await _db.PendingLogins.Where(p => p.UserID == userId).ExecuteDeleteAsync();
+
         PendingLogin prospectUser = new PendingLogin{
             ID = Guid.NewGuid(),
             UserID = user.UserID,
@@ -123,13 +137,30 @@ public class VerificationService : IVerificationService
         };
         var code = IssueCode(prospectUser);
         _db.PendingLogins.Add(prospectUser);
-        await _db.SaveChangesAsync();
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (_uniqueViolation.IsUniqueViolation(ex))
+        {
+            // A simultaneous login for this user (e.g. a double-click) inserted its challenge first and is
+            // emailing that code. Join it instead of failing, so both requests land on the same 2FA page.
+            _db.Entry(prospectUser).State = EntityState.Detached;
+            var winnerId = await _db.PendingLogins
+                .Where(p => p.UserID == userId)
+                .Select(p => (Guid?)p.ID)
+                .FirstOrDefaultAsync();
+            // Null only if a third request deleted the winner in between: ask the user to log in again.
+            return winnerId == null
+                ? new StartLoginOutcome(StartLoginResult.NotFound)
+                : new StartLoginOutcome(StartLoginResult.CodeSent, winnerId);
+        }
         await _email.SendAsync(
             user.Email,
-            $"Your Verification Code - {code}",  
+            $"Your Verification Code - {code}",
             BuildCodeEmail(code));
-        
-        return prospectUser.ID;
+
+        return new StartLoginOutcome(StartLoginResult.CodeSent, prospectUser.ID);
     }   
     public async Task<ResendStatus> GetResendStatusLoginAsync(Guid id)
     {

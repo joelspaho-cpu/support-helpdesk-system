@@ -122,6 +122,44 @@ public class VerificationServiceTests : IDisposable
         Assert.Equal(_sut.MaxResends, _testemail.Sent.Count);
         Assert.Equal(ResendResult.TooManyResends, final);
     }
+    [Fact]
+    public async Task Login_at_send_limit_keeps_the_last_code_working()
+    {
+        var result = await InsertUserAndStartLogin();
+        Assert.NotNull(result.UserId);
+        Assert.NotNull(result.PendingId);
+        for (int i = 0; i < _sut.MaxResends - 1; i++)
+        {
+            await _sut.ResendLoginAsync(result.PendingId.Value);
+        }
+        var lastCode = LatestCode();
+
+        var second = await _sut.StartLoginAsync(result.UserId.Value, true);
+
+        Assert.Equal(new StartLoginOutcome(StartLoginResult.UseLastCode, result.PendingId), second);
+        Assert.Equal(_sut.MaxResends, _testemail.Sent.Count);
+        var verify = await _sut.TwoFactorVerifyAsync(result.PendingId.Value, lastCode);
+        Assert.Equal(VerificationResult.Success, verify.Result);
+    }
+    [Fact]
+    public async Task Login_at_send_limit_with_expired_code_is_refused()
+    {
+        var result = await InsertUserAndStartLogin();
+        Assert.NotNull(result.UserId);
+        Assert.NotNull(result.PendingId);
+        for (int i = 0; i < _sut.MaxResends - 1; i++)
+        {
+            await _sut.ResendLoginAsync(result.PendingId.Value);
+        }
+        var pending = await _db.PendingLogins.SingleAsync(p => p.ID == result.PendingId);
+        pending.ExpiresAt = DateTime.UtcNow.AddMinutes(-1);
+        await _db.SaveChangesAsync();
+
+        var second = await _sut.StartLoginAsync(result.UserId.Value, true);
+
+        Assert.Equal(new StartLoginOutcome(StartLoginResult.TooManySends), second);
+        Assert.Equal(_sut.MaxResends, _testemail.Sent.Count);
+    }
 // HELPERS
     private async Task<InsertUserResult> InsertUserAndStartLogin()
     {
@@ -139,8 +177,8 @@ public class VerificationServiceTests : IDisposable
         };
         await _db.Users.AddAsync(user);
         await _db.SaveChangesAsync();
-        var guid = await _sut.StartLoginAsync(user.UserID, true);
-        return new InsertUserResult(user.UserID, guid);
+        var start = await _sut.StartLoginAsync(user.UserID, true);
+        return new InsertUserResult(user.UserID, start.PendingLoginId);
     }
     private async Task<Guid> StartRegistrationAsync()
     {

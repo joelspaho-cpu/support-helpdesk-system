@@ -46,10 +46,23 @@ namespace TicketSupportSystem.Pages.UserView
                     ModelState.AddModelError(nameof(Email), "Your account is locked for security purposes, please reset your password to regain access");
                     return Page();
                 case LoginResult.Success:
-                    if (outcome.User!.Has2fa) {
-                    var prospect = await _verify.StartLoginAsync(outcome.User.UserID, RemainSignedIn);
-                    if (prospect == null) { ModelState.AddModelError(nameof(Email), "You cannot sign in at this time, try again later or register if you haven't already"); return Page(); }
-                    return RedirectToPage("/UserView/TwoFactorVerify", new { id = prospect.Value });}
+                    if (outcome.User!.Has2fa)
+                    {
+                        var start = await _verify.StartLoginAsync(outcome.User.UserID, RemainSignedIn);
+                        switch (start.Result)
+                        {
+                            case StartLoginResult.CodeSent:
+                                return RedirectToPage("/UserView/TwoFactorVerify", new { id = start.PendingLoginId });
+                            case StartLoginResult.UseLastCode:
+                                TempData["ErrorMessage"] = "We can't send another code right now, enter the last code you received or try again later";
+                                return RedirectToPage("/UserView/TwoFactorVerify", new { id = start.PendingLoginId });
+                            case StartLoginResult.TooManySends:
+                                ModelState.AddModelError(nameof(Email), "Too many codes have been sent to this account, please try again later");
+                                return Page();
+                        }
+                        ModelState.AddModelError(nameof(Email), "Please attempt to login again");
+                        return Page();
+                    }
                     var principal = _user.ConstructPrincipal(outcome.User.UserID);
                     await HttpContext.SignInAsync(AuthSchemes.User, principal, new AuthenticationProperties { IsPersistent = RemainSignedIn });
                     return RedirectToPage("/UserView/Dashboard");

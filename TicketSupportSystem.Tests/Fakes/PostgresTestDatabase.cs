@@ -28,11 +28,26 @@ public sealed class PostgresTestDatabase : IAsyncLifetime
         await db.Database.MigrateAsync();
     }
 
-    // same job as in the old TestDatabase, but with UseNpgsql
+    // A new context each time, so every test starts with a clean change tracker
     public AppDbContext CreateContext() => new AppDbContext(new DbContextOptionsBuilder<AppDbContext>()
             .UseNpgsql(_connectionString)
             .Options);
 
     // xUnit calls this once, after the last test
     public Task DisposeAsync() => Task.CompletedTask;
+
+    public async Task ResetAsync()
+    {
+        await using var db = CreateContext();
+
+        var tableNames = db.Model.GetEntityTypes()
+            .Select(entity => entity.GetTableName())
+            .Where(name => name != null)
+            .Distinct()
+            .Select(name => $"\"{name}\"");
+
+        // Safe to build as a string: the names come from our own EF model, never from user input
+        var sql = $"TRUNCATE {string.Join(", ", tableNames)} RESTART IDENTITY CASCADE";
+        var result = await db.Database.ExecuteSqlRawAsync(sql);
+    }
 }

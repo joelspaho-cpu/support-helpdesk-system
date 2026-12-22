@@ -9,16 +9,18 @@ using TicketSupportSystem.Models;
 
 namespace TicketSupportSystem.Tests;
 
-public class VerificationServiceTests : IDisposable
+[Collection(DatabaseCollection.Name)]
+public class VerificationServiceTests : IAsyncLifetime
 {
-    private readonly TestDatabase _testdb = new();
+    private readonly PostgresTestDatabase _testdb;
     private readonly FakeEmailService _testemail = new();
     private sealed record InsertUserResult(int? UserId, Guid? PendingId);
     private const string TestEmail = "test@test.com";
     private readonly VerificationService _sut;
     private readonly AppDbContext _db;
-    public VerificationServiceTests()
+    public VerificationServiceTests(PostgresTestDatabase testdb)
     {
+        _testdb = testdb;
         _db = _testdb.CreateContext();
         var hasher = new HashingService();
         var codeHasher = new CodeHashingService(Options.Create(new CodeHashingServiceOptions
@@ -28,7 +30,7 @@ public class VerificationServiceTests : IDisposable
         var userService = new UserService(_db, hasher, _testemail);
         var appOptions = Options.Create(new AppOptions { BaseUrl = "https://test.local" });
 
-        _sut = new VerificationService(appOptions, _db, hasher, _testemail, codeHasher, userService, new SqliteUniqueViolationDetection());
+        _sut = new VerificationService(appOptions, _db, hasher, _testemail, codeHasher, userService, new UniqueViolationDetection());
     }
     [Fact]
     public async Task Verify_User_And_Create_Account_with_correct_code()
@@ -190,5 +192,7 @@ public class VerificationServiceTests : IDisposable
     private int LatestCode() =>
     int.Parse(Regex.Match(_testemail.Sent.Last().Body, @">\s*(\d{6})\s*<").Groups[1].Value);
 
-    public void Dispose() => _testdb.Dispose();
+    // xUnit calls these before and after every test
+    public Task InitializeAsync() => _testdb.ResetAsync();
+    public async Task DisposeAsync() => await _db.DisposeAsync();
 }

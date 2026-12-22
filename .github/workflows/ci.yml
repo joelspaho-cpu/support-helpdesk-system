@@ -9,6 +9,19 @@ on:
 jobs:
   build-and-test:
     runs-on: ubuntu-latest
+    services:
+      postgres:
+        image: postgres:18
+        env:
+          # Not a secret: this database exists only while the job runs
+          POSTGRES_PASSWORD: ci-only
+        ports:
+          - 5432:5432
+        options: >-
+          --health-cmd "pg_isready -U postgres"
+          --health-interval 5s
+          --health-timeout 5s
+          --health-retries 10
     steps:
       - uses: actions/checkout@v7
       - uses: actions/setup-dotnet@v6
@@ -17,3 +30,5 @@ jobs:
       - run: dotnet restore TicketSupportSystem.slnx
       - run: dotnet build TicketSupportSystem.slnx --no-restore -c Release
       - run: dotnet test TicketSupportSystem.slnx --no-build -c Release
+        env:
+          ConnectionStrings__TestConnection: Host=localhost;Port=5432;Database=ticketsupport_test;Username=postgres;Password=ci-only

@@ -8,7 +8,7 @@ public class FakeEmailService : IEmailService
 
     public Task SendAsync(string to, string subject, string htmlBody)
     {
-        Sent.Add((to, subject, htmlBody));
+        lock (Sent) Sent.Add((to, subject, htmlBody)); // some tests send from several requests at once
         return Task.CompletedTask;
     }
 }

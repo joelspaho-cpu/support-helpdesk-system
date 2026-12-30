@@ -215,40 +215,61 @@ public class VerificationService : IVerificationService
         await _db.PendingResets.Where(p => p.UserID == user.UserID).ExecuteDeleteAsync();
 
         var token = GenerateToken();
-        await _db.PendingResets.AddAsync(new PendingReset{
+        var reset = new PendingReset{
             UserID = user.UserID,
             User = user,
             TokenHash = _codehash.Hash(token),
             ExpiresAt = DateTime.UtcNow.AddMinutes(ResetLinkLifetimeMinutes),
             CreatedAt = DateTime.UtcNow
-            }
-        );
-        await _db.SaveChangesAsync();
+        };
+        _db.PendingResets.Add(reset);
+        try
+        {
+            await _db.SaveChangesAsync();
+        }
+        catch (DbUpdateException ex) when (_uniqueViolation.IsUniqueViolation(ex))
+        {
+            // A simultaneous request for this user (e.g. a double-click) saved its link first and is emailing it.
+            // That link is the one that works, so answer the same without sending ours.
+            _db.Entry(reset).State = EntityState.Detached;
+            return true;
+        }
         await _email.SendAsync(
             user.Email,
             $"Your Password Reset link",  
             BuildResetPasswordEmail(token));
         return true;
     }
-    public async Task<bool> ValidateForgotPasswordLinkAsync(string code)
+    public async Task<bool> ValidateForgotPasswordLinkAsync(string? code)
     {
+        if (string.IsNullOrEmpty(code)) return false; // the page was opened without ?token=
+
         var incomingTokenHash = _codehash.Hash(code);
         var record = await CheckValidResetAsync(incomingTokenHash);
         if (record == null) return false;
 
         return true;
     }
-    public async Task<bool> CompleteResetAsync(string token, string newPassword)
+    public async Task<bool> CompleteResetAsync(string? token, string newPassword)
     {
+        if (string.IsNullOrEmpty(token)) return false;
+
         var hashedToken = _codehash.Hash(token);
         var record = await CheckValidResetAsync(hashedToken);
         if (record == null) return false;
 
+        // Use the link up before changing the password, so that of two simultaneous requests only one gets to change it.
+        // The transaction puts the link back if saving the password fails.
+        await using var transaction = await _db.Database.BeginTransactionAsync();
+
+        var rowsDeleted = await _db.PendingResets.Where(t => t.TokenHash == hashedToken).ExecuteDeleteAsync();
+        if (rowsDeleted == 0) return false; // another request used the link first
+
         var result = await _user.ResetPasswordAsync(record.UserID, newPassword);
         if (!result) return false;
 
-        await _db.PendingResets.Where(t => t.TokenHash == hashedToken).ExecuteDeleteAsync();
-        
+        await transaction.CommitAsync();
+
         await _email.SendAsync(
             record.User!.Email,
             $"Your Password Reset link",  

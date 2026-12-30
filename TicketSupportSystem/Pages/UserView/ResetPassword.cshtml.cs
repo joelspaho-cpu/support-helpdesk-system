@@ -20,7 +20,7 @@ namespace TicketSupportSystem.Pages.UserView
         {
             _verify = verify;
         }
-        public async Task<IActionResult> OnGetAsync(string token)
+        public async Task<IActionResult> OnGetAsync(string? token)
         {
             var result = await _verify.ValidateForgotPasswordLinkAsync(token);
             if (!result) {
@@ -29,14 +29,15 @@ namespace TicketSupportSystem.Pages.UserView
             }
             return Page();
         }
-        public async Task<IActionResult> OnPostAsync(string token)
+        public async Task<IActionResult> OnPostAsync(string? token)
         {
             if (!ModelState.IsValid) return Page();
             var result = await _verify.CompleteResetAsync(token, NewPassword);
             if (!result)
             {
-                TempData["ErrorMessage"] = "Something went wrong while trying to reset your password, please try again";
-                return Page();
+                // The link cannot work on a second try, so do not show the form again
+                TempData["ErrorMessage"] = "This link is invalid or was already used. If you just changed your password, sign in with it. Otherwise, ask for a new link.";
+                return RedirectToPage("/UserView/Login");
             }
             TempData["SuccessMessage"] = "Your Password has been changed successfully";
             return RedirectToPage("/UserView/Login");

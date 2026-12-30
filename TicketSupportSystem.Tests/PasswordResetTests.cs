@@ -161,9 +161,10 @@ public class PasswordResetTests : IAsyncLifetime
         Assert.True(await ResetAsync(LatestToken()));
     }
     [Theory]
+    [InlineData(null)] // the page opened without ?token=
     [InlineData("")]
     [InlineData("made-up-token")]
-    public async Task Made_up_link_is_refused(string token)
+    public async Task Missing_or_made_up_link_is_refused(string? token)
     {
         await AddUserAsync();
         await RequestLinkAsync();
@@ -171,8 +172,62 @@ public class PasswordResetTests : IAsyncLifetime
         await AssertRefusedAsync(token, currentPassword: OldPassword);
     }
 
+// SIMULTANEOUS REQUESTS
+    [Fact]
+    public async Task Simultaneous_link_requests_all_succeed_and_leave_one_working_link()
+    {
+        // Several rounds, each with a new customer, because one round alone does not always make the requests collide
+        for (int round = 0; round < 5; round++)
+        {
+            var email = $"user{round}@example.com";
+            await AddUserAsync(email);
+            await RequestLinkAsync(email); // creates the send-count row, so the rest only race on the link itself
+
+            var results = await Task.WhenAll(Enumerable.Range(0, MaxSends - 1).Select(_ => RequestLinkAsync(email)));
+
+            Assert.All(results, Assert.True);
+            var working = 0;
+            foreach (var token in AllTokens(email))
+                if (await OpenLinkAsync(token)) working++;
+            Assert.Equal(1, working);
+        }
+    }
+    [Fact]
+    public async Task Link_used_twice_at_the_same_moment_changes_the_password_once()
+    {
+        await AddUserAsync();
+        await RequestLinkAsync();
+        var token = LatestToken();
+        var passwords = Enumerable.Range(1, 5).Select(i => $"New-password-{i}").ToArray();
+
+        var results = await Task.WhenAll(passwords.Select(p => ResetAsync(token, p)));
+
+        Assert.Single(results, r => r);
+        await AssertPasswordIsAsync(passwords[Array.IndexOf(results, true)]); // the one that was told it worked
+        Assert.Equal(2, _emails.Sent.Count); // the link, then one "your password was changed"
+    }
+
+// WHEN SAVING FAILS
+    [Fact]
+    public async Task Failed_password_save_keeps_the_old_password_and_the_link()
+    {
+        await AddUserAsync();
+        await RequestLinkAsync();
+
+        await using (var db = _testdb.CreateContext())
+        {
+            // By now the link is already deleted, so this is the worst moment to fail
+            db.SavingChanges += (_, _) => throw new DbUpdateException("Simulated failure while saving the password");
+            await Assert.ThrowsAsync<DbUpdateException>(() => CreateService(db).CompleteResetAsync(LatestToken(), NewPassword));
+        }
+
+        await AssertPasswordIsAsync(OldPassword);
+        Assert.Single(_emails.Sent); // only the link, no "your password was changed"
+        Assert.True(await ResetAsync(LatestToken())); // the customer can try again with the same link
+    }
+
 // CHECKS
-    private async Task AssertRefusedAsync(string token, string currentPassword)
+    private async Task AssertRefusedAsync(string? token, string currentPassword)
     {
         Assert.False(await OpenLinkAsync(token));
         Assert.False(await ResetAsync(token, "Attacker-password-1"));
@@ -189,12 +244,12 @@ public class PasswordResetTests : IAsyncLifetime
         await using var db = _testdb.CreateContext();
         return await CreateService(db).SendForgotPasswordLinkAsync(email);
     }
-    private async Task<bool> OpenLinkAsync(string token)
+    private async Task<bool> OpenLinkAsync(string? token)
     {
         await using var db = _testdb.CreateContext();
         return await CreateService(db).ValidateForgotPasswordLinkAsync(token);
     }
-    private async Task<bool> ResetAsync(string token, string newPassword = NewPassword)
+    private async Task<bool> ResetAsync(string? token, string newPassword = NewPassword)
     {
         await using var db = _testdb.CreateContext();
         return await CreateService(db).CompleteResetAsync(token, newPassword);
@@ -204,12 +259,14 @@ public class PasswordResetTests : IAsyncLifetime
         new UserService(db, _hasher, _emails), new UniqueViolationDetection());
 
 // HELPERS
-    // Reads the token out of the newest email that has a link
-    private string LatestToken()
-    {
-        var body = _emails.Sent.Last(e => e.Body.Contains("?token=")).Body;
-        return Regex.Match(body, @"\?token=([A-Za-z0-9_-]+)").Groups[1].Value;
-    }
+    // Reads the tokens out of the emails that have a link, oldest first
+    private List<string> AllTokens(string email = Email) => _emails.Sent
+        .Where(e => e.To == email)
+        .Select(e => Regex.Match(e.Body, @"\?token=([A-Za-z0-9_-]+)"))
+        .Where(m => m.Success)
+        .Select(m => m.Groups[1].Value)
+        .ToList();
+    private string LatestToken() => AllTokens().Last();
     private async Task AddUserAsync(string email = Email, int loginAttempts = 0, bool has2fa = false)
     {
         await using var db = _testdb.CreateContext();

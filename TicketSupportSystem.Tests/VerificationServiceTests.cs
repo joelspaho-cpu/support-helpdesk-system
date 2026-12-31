@@ -18,19 +18,15 @@ public class VerificationServiceTests : IAsyncLifetime
     private const string TestEmail = "test@test.com";
     private readonly VerificationService _sut;
     private readonly AppDbContext _db;
+    private readonly CodeHashingService _codeHasher = new(Options.Create(new CodeHashingServiceOptions
+    {
+        CodeSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
+    }));
     public VerificationServiceTests(PostgresTestDatabase testdb)
     {
         _testdb = testdb;
         _db = _testdb.CreateContext();
-        var hasher = new HashingService();
-        var codeHasher = new CodeHashingService(Options.Create(new CodeHashingServiceOptions
-        {
-            CodeSecret = Convert.ToBase64String(RandomNumberGenerator.GetBytes(32))
-        }));
-        var userService = new UserService(_db, hasher, _testemail);
-        var appOptions = Options.Create(new AppOptions { BaseUrl = "https://test.local" });
-
-        _sut = new VerificationService(appOptions, _db, hasher, _testemail, codeHasher, userService, new UniqueViolationDetection());
+        _sut = CreateService(_db);
     }
     [Fact]
     public async Task Verify_User_And_Create_Account_with_correct_code()
@@ -112,6 +108,23 @@ public class VerificationServiceTests : IAsyncLifetime
         Assert.Equal(new TwoFactorOutcome(VerificationResult.InvalidCode), codeResult);
     }
     [Fact]
+    public async Task Code_used_several_times_at_the_same_moment_signs_in_once()
+    {
+        // Several rounds, because one round alone does not always make the requests collide
+        for (int round = 0; round < 10; round++)
+        {
+            await _testdb.ResetAsync();
+            _db.ChangeTracker.Clear(); // forget the last round's customer, whose Id is used again
+            var login = await InsertUserAndStartLogin();
+            Assert.NotNull(login.PendingId);
+            var code = LatestCode();
+
+            var results = await Task.WhenAll(Enumerable.Range(0, 5).Select(_ => VerifyInOwnRequestAsync(login.PendingId.Value, code)));
+
+            Assert.Single(results, r => r == VerificationResult.Success);
+        }
+    }
+    [Fact]
     public async Task No_email_is_sent_when_limit_is_reached()
     {
         var result = await InsertUserAndStartLogin();
@@ -163,6 +176,18 @@ public class VerificationServiceTests : IAsyncLifetime
         Assert.Equal(_sut.MaxResends, _testemail.Sent.Count);
     }
 // HELPERS
+    private VerificationService CreateService(AppDbContext db)
+    {
+        var hasher = new HashingService();
+        return new VerificationService(Options.Create(new AppOptions { BaseUrl = "https://test.local" }), db, hasher, _testemail,
+            _codeHasher, new UserService(db, hasher, _testemail), new UniqueViolationDetection());
+    }
+    // Uses its own context, like each request does in the app
+    private async Task<VerificationResult> VerifyInOwnRequestAsync(Guid pendingId, int code)
+    {
+        await using var db = _testdb.CreateContext();
+        return (await CreateService(db).TwoFactorVerifyAsync(pendingId, code)).Result;
+    }
     private async Task<InsertUserResult> InsertUserAndStartLogin()
     {
         User user = new User

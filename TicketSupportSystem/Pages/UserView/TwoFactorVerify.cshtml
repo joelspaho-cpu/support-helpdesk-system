@@ -4,7 +4,7 @@
 <h1>Check your email</h1>
 <p>We've sent you a 6-digit code. It expires in a few minutes.</p>
 
-<form method="post">
+<form method="post" data-submit-once>
     <input asp-for="EnteredCode" inputmode="numeric" autocomplete="one-time-code" maxlength="6"
            style="font-size: 28px; letter-spacing: 12px; text-align: center; width: 220px;" />
     <span asp-validation-for="EnteredCode" class="text-danger"></span>

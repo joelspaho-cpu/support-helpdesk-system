@@ -108,6 +108,64 @@ public class VerificationServiceTests : IAsyncLifetime
         Assert.Equal(new TwoFactorOutcome(VerificationResult.InvalidCode), codeResult);
     }
     [Fact]
+    public async Task Expired_login_code_is_refused_even_when_correct()
+    {
+        var login = await InsertUserAndStartLogin();
+        await using (var db = _testdb.CreateContext())
+            await db.PendingLogins.ExecuteUpdateAsync(s => s.SetProperty(p => p.ExpiresAt, DateTime.UtcNow.AddSeconds(-1)));
+
+        Assert.Equal(VerificationResult.Expired, await VerifyInOwnRequestAsync(login.PendingId!.Value, LatestCode()));
+    }
+    [Fact]
+    public async Task Seven_wrong_login_codes_block_even_the_correct_one()
+    {
+        var login = await InsertUserAndStartLogin();
+        var code = LatestCode();
+        for (int i = 0; i < _sut.MaxAttempts; i++)
+            Assert.Equal(VerificationResult.InvalidCode, await VerifyInOwnRequestAsync(login.PendingId!.Value, code + 1));
+
+        Assert.Equal(VerificationResult.TooManyAttempts, await VerifyInOwnRequestAsync(login.PendingId!.Value, code));
+    }
+    [Fact]
+    public async Task Signing_in_again_sends_a_new_code_and_cancels_the_old_one()
+    {
+        var first = await InsertUserAndStartLogin();
+        var oldCode = LatestCode();
+
+        var second = await _sut.StartLoginAsync(first.UserId!.Value, true);
+
+        Assert.Equal(StartLoginResult.CodeSent, second.Result);
+        Assert.Equal(2, _testemail.Sent.Count);
+        Assert.Equal(VerificationResult.NotFound, await VerifyInOwnRequestAsync(first.PendingId!.Value, oldCode));
+        Assert.Equal(VerificationResult.Success, await VerifyInOwnRequestAsync(second.PendingLoginId!.Value, LatestCode()));
+    }
+    [Fact]
+    public async Task Resent_login_code_works_and_the_old_one_does_not()
+    {
+        var login = await InsertUserAndStartLogin();
+        var oldCode = LatestCode();
+
+        await using (var db = _testdb.CreateContext())
+            Assert.Equal(ResendResult.Success, await CreateService(db).ResendLoginAsync(login.PendingId!.Value));
+
+        Assert.Equal(VerificationResult.InvalidCode, await VerifyInOwnRequestAsync(login.PendingId.Value, oldCode));
+        Assert.Equal(VerificationResult.Success, await VerifyInOwnRequestAsync(login.PendingId.Value, LatestCode()));
+    }
+    [Fact]
+    public async Task One_customers_login_never_affects_another_customers_code()
+    {
+        var other = await InsertUserAndStartLogin("other@test.com");
+        var otherCode = LatestCode();
+
+        // Entering a code counts the attempt and then deletes the sign-in; both must only touch this customer's row
+        var login = await InsertUserAndStartLogin();
+        Assert.Equal(VerificationResult.Success, await VerifyInOwnRequestAsync(login.PendingId!.Value, LatestCode()));
+
+        await using (var db = _testdb.CreateContext())
+            Assert.Equal(0, (await db.PendingLogins.SingleAsync()).AttemptCount); // only the other customer's is left
+        Assert.Equal(VerificationResult.Success, await VerifyInOwnRequestAsync(other.PendingId!.Value, otherCode));
+    }
+    [Fact]
     public async Task Code_used_several_times_at_the_same_moment_signs_in_once()
     {
         // Several rounds, because one round alone does not always make the requests collide
@@ -188,12 +246,12 @@ public class VerificationServiceTests : IAsyncLifetime
         await using var db = _testdb.CreateContext();
         return (await CreateService(db).TwoFactorVerifyAsync(pendingId, code)).Result;
     }
-    private async Task<InsertUserResult> InsertUserAndStartLogin()
+    private async Task<InsertUserResult> InsertUserAndStartLogin(string email = TestEmail)
     {
         User user = new User
         {
             DisplayName = "TEST",
-            Email = TestEmail,
+            Email = email,
             PasswordHash = "not-a-real-hash",
             Has2fa = true,
             Region = "GB",

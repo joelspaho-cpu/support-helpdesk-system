@@ -99,6 +99,16 @@ public class UserServiceTests : IAsyncLifetime
         Assert.Equal(MaxLoginAttempts, (await GetSavedUserAsync()).LoginAttempts);
     }
     [Fact]
+    public async Task Many_guesses_at_the_same_moment_cannot_get_past_the_limit()
+    {
+        await AddUserAsync();
+
+        var outcomes = await Task.WhenAll(Enumerable.Range(0, 20).Select(_ => LoginAsync(WrongPassword)));
+
+        Assert.Equal(MaxLoginAttempts, outcomes.Count(o => o.Result == LoginResult.InvalidCredentials)); // password checked
+        Assert.Equal(20 - MaxLoginAttempts, outcomes.Count(o => o.Result == LoginResult.Locked)); // refused without checking it
+    }
+    [Fact]
     public async Task Correct_password_still_works_on_the_last_attempt()
     {
         await AddUserAsync(loginAttempts: MaxLoginAttempts - 1);

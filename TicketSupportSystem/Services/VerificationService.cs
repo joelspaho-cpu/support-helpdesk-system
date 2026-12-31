@@ -199,7 +199,9 @@ public class VerificationService : IVerificationService
         var result = await CheckCodeAsync(prospectUser, enteredCode);
         if (result != VerificationResult.Success) return new TwoFactorOutcome(result);
 
-        await _db.PendingLogins.Where(u => u.ID == id).ExecuteDeleteAsync();
+        var rowsDeleted = await _db.PendingLogins.Where(u => u.ID == id).ExecuteDeleteAsync();
+        if (rowsDeleted == 0) return new TwoFactorOutcome(VerificationResult.NotFound); // another request used the code first
+
         return new TwoFactorOutcome(VerificationResult.Success, prospectUser.UserID, prospectUser.IsPersistent);
     }
     public async Task<bool> SendForgotPasswordLinkAsync(string email)

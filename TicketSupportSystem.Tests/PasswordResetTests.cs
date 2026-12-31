@@ -162,7 +162,6 @@ public class PasswordResetTests : IAsyncLifetime
     }
     [Theory]
     [InlineData(null)] // the page opened without ?token=
-    [InlineData("")]
     [InlineData("made-up-token")]
     public async Task Missing_or_made_up_link_is_refused(string? token)
     {

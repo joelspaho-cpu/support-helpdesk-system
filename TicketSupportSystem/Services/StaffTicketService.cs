@@ -101,6 +101,7 @@ public class StaffTicketService : IStaffTicketService
     // (an allowlist: not on Resolved or Closed). GetTicketForStaffAsync computes CanReply from the same rule.
     public async Task<bool> AddStaffReplyAsync(int ticketId, int staffId, string text, string ipAddress)
     {
+        if (string.IsNullOrWhiteSpace(text)) return false;
         var targetTicket = _db.Tickets.Where(t => t.AssignedToStaffID == staffId && t.TicketID == ticketId && (t.Status == TicketStatus.AwaitingInteraction || t.Status == TicketStatus.Open));
 
         await using var transaction = await _db.Database.BeginTransactionAsync();
@@ -139,6 +140,7 @@ public class StaffTicketService : IStaffTicketService
     }
     public async Task<bool> AddInternalNoteAsync(int ticketId, int staffId, string text, string ipAddress, bool isManager)
     {
+        if (string.IsNullOrWhiteSpace(text)) return false;
         var targetTicket = await _db.Tickets.FirstOrDefaultAsync(t => t.TicketID == ticketId);
         if (targetTicket == null) return false;
 
